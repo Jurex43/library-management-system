@@ -1,0 +1,213 @@
+@using LibraryManagementSystem.Features.Data
+@using LibraryManagementSystem.Features.Data.Models
+@using LibraryManagementSystem.Features.Data.Enums
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        @if (book != null)
+        {
+            <MudGrid Spacing="4">
+                <MudItem xs="12" md="4">
+                    <div class="book-cover-preview">
+                        <MudIcon Icon="@Icons.Material.Filled.MenuBook" Size="Size.Large" Color="Color.Primary" />
+                    </div>
+                </MudItem>
+                <MudItem xs="12" md="8">
+                    <MudText Typo="Typo.h4" Class="fw-bold mb-2">@book.Title</MudText>
+                    <MudText Typo="Typo.h6" Color="Color.Secondary" Class="mb-4">by @book.Author</MudText>
+                    
+                    <MudDivider Class="my-4" />
+                    
+                    <div class="mb-4">
+                        <MudText Typo="Typo.subtitle1" Class="fw-medium mb-2">Book Details</MudText>
+                        <MudGrid Spacing="2">
+                            <MudItem xs="6">
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">Category</MudText>
+                                <MudText Typo="Typo.body1" Class="fw-medium">@book.Category</MudText>
+                            </MudItem>
+                            <MudItem xs="6">
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">Published</MudText>
+                                <MudText Typo="Typo.body1" Class="fw-medium">@book.PublicationYear</MudText>
+                            </MudItem>
+                            <MudItem xs="6">
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">ISBN</MudText>
+                                <MudText Typo="Typo.body1" Class="fw-medium">@book.ISBN</MudText>
+                            </MudItem>
+                            <MudItem xs="6">
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">Available Copies</MudText>
+                                <MudText Typo="Typo.body1" Class="fw-medium text-success">@book.AvailableCopies</MudText>
+                            </MudItem>
+                        </MudGrid>
+                    </div>
+                    
+                    <MudDivider Class="my-4" />
+                    
+                    <div class="mb-4">
+                        <MudText Typo="Typo.subtitle1" Class="fw-medium mb-2">Borrow Information</MudText>
+                        <MudGrid Spacing="2">
+                            <MudItem xs="12">
+                                <MudTextField 
+                                    @bind-Value="borrowDays" 
+                                    Label="Borrow Duration (days)" 
+                                    Variant="Variant.Outlined"
+                                    InputType="InputType.Number"
+                                    FullWidth
+                                    HelperText="Standard borrow period is 14 days" />
+                            </MudItem>
+                            <MudItem xs="6">
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">Borrow Date</MudText>
+                                <MudText Typo="Typo.body1" Class="fw-medium">@DateTime.Now.ToString("MMMM dd, yyyy")</MudText>
+                            </MudItem>
+                            <MudItem xs="6">
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">Due Date</MudText>
+                                <MudText Typo="Typo.body1" Class="fw-medium">@DueDate.ToString("MMMM dd, yyyy")</MudText>
+                            </MudItem>
+                        </MudGrid>
+                    </div>
+                    
+                    <MudAlert Severity="Severity.Info" Class="mt-4" Variant="Variant.Outlined">
+                        <MudText Typo="Typo.body2">
+                            <strong>Borrow Policy:</strong> You can borrow up to 5 books at a time. Books must be returned within the borrow period. 
+                            Overdue books will incur fines. You can renew books once if no other reservations exist.
+                        </MudText>
+                    </MudAlert>
+                </MudItem>
+            </MudGrid>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton 
+            Variant="Variant.Filled" 
+            Color="Color.Primary" 
+            OnClick="ConfirmBorrow"
+            Disabled="isProcessing">
+            @if (isProcessing)
+            {
+                <MudProgressCircular Color="Color.Inherit" Size="Size.Small" />
+                <span class="ml-2">Processing...</span>
+            }
+            else
+            {
+                <span>Confirm Borrow</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+<style>
+    .book-cover-preview {
+        width: 100%;
+        height: 220px;
+        background: linear-gradient(135deg, #f0f4ff 0%, #e8ecf4 100%);
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border: 2px dashed #cbd5e1;
+    }
+</style>
+
+@code {
+    [CascadingParameter]
+    public IMudDialogInstance? MudDialog { get; set; }
+
+    [Parameter]
+    public Book? book { get; set; }
+
+    [Parameter]
+    public int CurrentUserId { get; set; }
+
+    private string borrowDays = "14";
+    private bool isProcessing = false;
+    private int BorrowDays => int.TryParse(borrowDays, out var days) ? Math.Max(1, Math.Min(30, days)) : 14;
+    private DateTime DueDate => DateTime.Now.AddDays(BorrowDays);
+
+    private void Cancel()
+    {
+        MudDialog?.Cancel();
+    }
+
+    private async Task ConfirmBorrow()
+    {
+        if (book == null || CurrentUserId == 0)
+        {
+            Snackbar.Add("Invalid request", Severity.Error);
+            return;
+        }
+
+        if (book.AvailableCopies <= 0)
+        {
+            Snackbar.Add("No copies available", Severity.Warning);
+            return;
+        }
+
+        isProcessing = true;
+        StateHasChanged();
+
+        try
+        {
+            using var context = await DbFactory.CreateDbContextAsync();
+
+            // Check if user has overdue books
+            var overdueCount = await context.Borrows
+                .CountAsync(b => b.MemberId == CurrentUserId && 
+                            b.Status == BorrowStatus.Borrowed && 
+                            b.DueDate < DateTime.Now);
+
+            if (overdueCount > 0)
+            {
+                Snackbar.Add("You have overdue books. Please return them first.", Severity.Warning);
+                return;
+            }
+
+            // Check borrow limit (max 5 books)
+            var activeBorrows = await context.Borrows
+                .CountAsync(b => b.MemberId == CurrentUserId && 
+                            (b.Status == BorrowStatus.Borrowed || b.Status == BorrowStatus.Approved));
+
+            if (activeBorrows >= 5)
+            {
+                Snackbar.Add("You have reached the maximum borrow limit of 5 books.", Severity.Warning);
+                return;
+            }
+
+            // Create borrow record - Requested status only, no copies deducted yet
+            var borrow = new Borrow
+            {
+                BookId = book.Id,
+                MemberId = CurrentUserId,
+                Status = BorrowStatus.Requested,
+                BorrowDate = DateTime.Now,
+                DueDate = DueDate,
+                RequestDate = DateTime.Now,
+                Notes = "Awaiting admin approval",
+                IsRenewed = false,
+                RenewCount = 0,
+                CreatedAt = DateTime.Now,
+                UpdatedAt = DateTime.Now
+            };
+
+            context.Borrows.Add(borrow);
+            
+            // Do NOT decrease available copies yet - only when admin approves
+
+            await context.SaveChangesAsync();
+
+            Snackbar.Add("Borrow request submitted! Waiting for admin approval.", Severity.Info);
+            MudDialog?.Close(DialogResult.Ok(true));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error borrowing book: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isProcessing = false;
+            StateHasChanged();
+        }
+    }
+}

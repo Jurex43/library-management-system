@@ -1,0 +1,636 @@
+@page "/member-my-books"
+@using LibraryManagementSystem.Features.Data
+@using LibraryManagementSystem.Features.Data.Models
+@using LibraryManagementSystem.Features.Data.Enums
+@using LibraryManagementSystem.Features.Services.Implementations
+@using Microsoft.EntityFrameworkCore
+@layout MainLayout
+@rendermode InteractiveServer
+@inject NavigationManager NavigationManager
+@inject AuthStateService AuthState
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>My Books - Library Management System</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="my-books-page">
+    
+    <!-- Header Section -->
+    <div class="page-header">
+        <div>
+            <MudText Typo="Typo.h4" Class="page-title">My Books</MudText>
+            <MudText Typo="Typo.body1" Color="Color.Secondary">Manage your currently borrowed books</MudText>
+        </div>
+        <div class="header-stats">
+            <MudChip T="string" Color="Color.Primary" Size="Size.Large" Variant="Variant.Filled">
+                @_borrowedBooks.Count Borrowed
+            </MudChip>
+            @if (_overdueCount > 0)
+            {
+                <MudChip T="string" Color="Color.Error" Size="Size.Large" Variant="Variant.Filled">
+                    @_overdueCount Overdue
+                </MudChip>
+            }
+        </div>
+    </div>
+
+    <!-- Filter Section -->
+    <MudCard Elevation="0" Class="filter-card">
+        <MudCardContent>
+            <MudGrid Spacing="3">
+                <MudItem xs="12" sm="6" md="4">
+                    <MudTextField 
+                        @bind-Value="_searchQuery" 
+                        Label="Search books" 
+                        Variant="Variant.Outlined"
+                        Adornment="Adornment.Start" 
+                        AdornmentIcon="@Icons.Material.Filled.Search"
+                        Immediate="true"
+                        FullWidth />
+                </MudItem>
+                <MudItem xs="12" sm="6" md="3">
+                    <MudSelect 
+                        @bind-Value="_statusFilter" 
+                        Label="Status" 
+                        Variant="Variant.Outlined"
+                        FullWidth>
+                        <MudSelectItem T="string" Value="@string.Empty">All Status</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("Borrowed")">Borrowed</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("Due Soon")">Due Soon</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("Overdue")">Overdue</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6" md="3">
+                    <MudSelect 
+                        @bind-Value="_sortBy" 
+                        Label="Sort By" 
+                        Variant="Variant.Outlined"
+                        FullWidth>
+                        <MudSelectItem T="string" Value="@("duedate")">Due Date</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("title")">Title</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("borrowdate")">Borrow Date</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+            </MudGrid>
+        </MudCardContent>
+    </MudCard>
+
+    <!-- Books List -->
+    @if (_isLoading)
+    {
+        <div class="loading-container">
+            <MudProgressCircular Indeterminate="true" Color="Color.Primary" Size="Size.Large" />
+            <MudText Typo="Typo.body2" Class="mt-4" Color="Color.Secondary">Loading your books...</MudText>
+        </div>
+    }
+    else if (!FilteredBooks.Any())
+    {
+        <MudCard Elevation="0" Class="empty-state">
+            <MudCardContent>
+                <div class="empty-state-content">
+                    <MudIcon Icon="@Icons.Material.Filled.MenuBook" Size="Size.Large" Color="Color.Secondary" Class="empty-icon" />
+                    <MudText Typo="Typo.h6" Class="mt-4">No books found</MudText>
+                    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
+                        @if (string.IsNullOrWhiteSpace(_searchQuery) && string.IsNullOrWhiteSpace(_statusFilter))
+                        {
+                            <text>You haven't borrowed any books yet. Browse our collection to get started!</text>
+                        }
+                        else
+                        {
+                            <text>No books match your search criteria. Try adjusting your filters.</text>
+                        }
+                    </MudText>
+                    <MudButton Variant="Variant.Filled" 
+                               Color="Color.Primary" 
+                               StartIcon="@Icons.Material.Filled.Search"
+                               OnClick="@(() => NavigationManager.NavigateTo("/member-borrow"))">
+                        Browse Books
+                    </MudButton>
+                </div>
+            </MudCardContent>
+        </MudCard>
+    }
+    else
+    {
+        <MudCard Elevation="0" Class="my-books-card">
+            <MudCardContent Class="pa-0">
+                <MudList T="string">
+                    @foreach (var book in FilteredBooks)
+                    {
+                        <MudListItem Class="book-item" T="string">
+                            <div class="book-content">
+                                <div class="book-cover">
+                                    <MudIcon Icon="@Icons.Material.Filled.Book" Size="Size.Large" Color="Color.Primary" />
+                                </div>
+                                <div class="book-details">
+                                    <MudText Typo="Typo.body1" Class="book-title">@book.Title</MudText>
+                                    <MudText Typo="Typo.body2" Class="book-author">by @book.Author</MudText>
+                                    <div class="book-meta">
+                                        <MudText Typo="Typo.caption" Class="due-date">
+                                            Due: @book.DueDate.ToString("MMM dd, yyyy")
+                                        </MudText>
+                                        <MudChip Size="Size.Small" 
+                                                 Color="@GetStatusColor(book.Status)" 
+                                                 Variant="Variant.Filled"
+                                                 T="string">
+                                            @book.Status
+                                        </MudChip>
+                                    </div>
+                                </div>
+                                <div class="book-actions">
+                                    @if (book.Status == "Overdue")
+                                    {
+                                        <MudButton Size="Size.Small" 
+                                                   Variant="Variant.Filled" 
+                                                   Color="Color.Error"
+                                                   StartIcon="@Icons.Material.Filled.Refresh"
+                                                   OnClick="@(() => RenewBook(book.BorrowId))">
+                                            Renew
+                                        </MudButton>
+                                        <MudButton Size="Size.Small" 
+                                                   Variant="Variant.Outlined" 
+                                                   Color="Color.Success"
+                                                   StartIcon="@Icons.Material.Filled.CheckCircle"
+                                                   OnClick="@(() => OpenReturnDialog(book))">
+                                            Return
+                                        </MudButton>
+                                    }
+                                    else
+                                    {
+                                        <MudButton Size="Size.Small" 
+                                                   Variant="Variant.Outlined" 
+                                                   Color="Color.Primary"
+                                                   StartIcon="@Icons.Material.Filled.Refresh"
+                                                   OnClick="@(() => RenewBook(book.BorrowId))">
+                                            Renew
+                                        </MudButton>
+                                        <MudButton Size="Size.Small" 
+                                                   Variant="Variant.Outlined" 
+                                                   Color="Color.Success"
+                                                   StartIcon="@Icons.Material.Filled.CheckCircle"
+                                                   OnClick="@(() => OpenReturnDialog(book))">
+                                            Return
+                                        </MudButton>
+                                    }
+                                </div>
+                            </div>
+                        </MudListItem>
+                        @if (book != FilteredBooks.Last())
+                        {
+                            <MudDivider />
+                        }
+                    }
+                </MudList>
+            </MudCardContent>
+        </MudCard>
+    }
+
+</MudContainer>
+
+<style>
+    /* === VARIABLES === */
+    :root {
+        --primary: #2563EB;
+        --success: #16A34A;
+        --warning: #F59E0B;
+        --error: #DC2626;
+        --background: #F8FAFC;
+        --surface: #FFFFFF;
+        --text-primary: #0F172A;
+        --text-secondary: #64748B;
+        --spacing: 8px;
+        --border-radius: 12px;
+    }
+
+    /* === PAGE LAYOUT === */
+    .my-books-page {
+        padding: calc(var(--spacing) * 3);
+        max-width: 1200px !important;
+    }
+
+    /* === HEADER === */
+    .page-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: calc(var(--spacing) * 4);
+        padding: calc(var(--spacing) * 3);
+        background: linear-gradient(135deg, #EFF6FF 0%, #DBEAFE 100%);
+        border-radius: var(--border-radius);
+    }
+
+    .page-title {
+        color: var(--text-primary);
+        font-weight: 700;
+        margin-bottom: calc(var(--spacing) / 2);
+    }
+
+    .header-stats {
+        display: flex;
+        gap: calc(var(--spacing) * 2);
+        align-items: center;
+    }
+
+    /* === FILTER CARD === */
+    .filter-card {
+        border-radius: var(--border-radius);
+        border: 1px solid #E2E8F0;
+        margin-bottom: calc(var(--spacing) * 4);
+    }
+
+    /* === LOADING & EMPTY STATE === */
+    .loading-container {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: calc(var(--spacing) * 8);
+    }
+
+    .empty-state {
+        border-radius: var(--border-radius);
+        border: 1px solid #E2E8F0;
+        margin-top: calc(var(--spacing) * 4);
+    }
+
+    .empty-state-content {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: calc(var(--spacing) * 6);
+        text-align: center;
+    }
+
+    .empty-icon {
+        font-size: 64px !important;
+        opacity: 0.3;
+    }
+
+    /* === MY BOOKS CARD === */
+    .my-books-card {
+        border-radius: var(--border-radius);
+        border: 1px solid #E2E8F0;
+        margin-bottom: calc(var(--spacing) * 4);
+    }
+
+    .book-item {
+        padding: calc(var(--spacing) * 2);
+    }
+
+    .book-content {
+        display: flex;
+        align-items: center;
+        gap: calc(var(--spacing) * 2);
+        width: 100%;
+    }
+
+    .book-cover {
+        width: 48px;
+        height: 48px;
+        background: rgba(37, 99, 235, 0.1);
+        border-radius: 8px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+
+    .book-details {
+        flex: 1;
+    }
+
+    .book-title {
+        font-weight: 600;
+        color: var(--text-primary);
+        margin-bottom: 2px;
+    }
+
+    .book-author {
+        color: var(--text-secondary);
+        margin-bottom: calc(var(--spacing) / 2);
+    }
+
+    .book-meta {
+        display: flex;
+        align-items: center;
+        gap: calc(var(--spacing));
+    }
+
+    .due-date {
+        color: var(--text-secondary);
+    }
+
+    .book-actions {
+        flex-shrink: 0;
+        display: flex;
+        gap: calc(var(--spacing));
+    }
+
+    /* === RESPONSIVE === */
+    @@media (max-width: 959px) {
+        .my-books-page {
+            padding: calc(var(--spacing) * 2);
+        }
+
+        .page-header {
+            flex-direction: column;
+            text-align: center;
+            gap: calc(var(--spacing) * 2);
+        }
+
+        .header-stats {
+            justify-content: center;
+        }
+
+        .book-content {
+            flex-direction: column;
+            align-items: flex-start;
+            gap: calc(var(--spacing));
+        }
+
+        .book-actions {
+            align-self: stretch;
+        }
+    }
+
+    @@media (max-width: 599px) {
+        .my-books-page {
+            padding: calc(var(--spacing));
+        }
+
+        .book-meta {
+            flex-direction: column;
+            align-items: flex-start;
+            gap: calc(var(--spacing) / 2);
+        }
+    }
+
+    /* === ACCESSIBILITY === */
+    @@media (prefers-reduced-motion: reduce) {
+        * {
+            animation: none !important;
+            transition: none !important;
+        }
+    }
+
+    *:focus-visible {
+        outline: 2px solid var(--primary);
+        outline-offset: 2px;
+    }
+</style>
+
+@code {
+    private List<BorrowedBookItem> _borrowedBooks = new();
+    private bool _isLoading = true;
+    private int _overdueCount = 0;
+
+    // Filters
+    private string _searchQuery = "";
+    private string _statusFilter = "";
+    private string _sortBy = "duedate";
+
+    private List<BorrowedBookItem> FilteredBooks => GetFilteredBooks();
+
+    private bool _authInitialized = false;
+    private bool _needsRedirect = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Ensure auth is initialized before loading data
+        await AuthState.EnsureInitializedAsync();
+        _authInitialized = true;
+        
+        // Check if user is authenticated
+        if (!AuthState.IsAuthenticated)
+        {
+            _needsRedirect = true;
+            return;
+        }
+
+        await LoadBorrowedBooks();
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            if (_needsRedirect)
+            {
+                NavigationManager.NavigateTo("/login");
+            }
+            else if (_authInitialized)
+            {
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task LoadBorrowedBooks()
+    {
+        _isLoading = true;
+        StateHasChanged();
+
+        try
+        {
+            var currentUser = AuthState.CurrentUser;
+            if (currentUser == null)
+            {
+                NavigationManager.NavigateTo("/login");
+                return;
+            }
+
+            using var context = await DbFactory.CreateDbContextAsync();
+
+            var borrowedBooks = await context.Borrows
+                .Include(b => b.Book)
+                .Where(b => b.MemberId == currentUser.Id && b.Status == BorrowStatus.Borrowed)
+                .OrderBy(b => b.DueDate)
+                .ToListAsync();
+
+            _borrowedBooks = borrowedBooks.Select(b => new BorrowedBookItem
+            {
+                BorrowId = b.Id,
+                Title = b.Book?.Title ?? "Unknown",
+                Author = b.Book?.Author ?? "Unknown",
+                BorrowDate = b.BorrowDate,
+                DueDate = b.DueDate,
+                Status = GetBookStatus(b.DueDate),
+                IsRenewed = b.IsRenewed,
+                RenewCount = b.RenewCount
+            }).ToList();
+
+            _overdueCount = _borrowedBooks.Count(b => b.Status == "Overdue");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error loading books: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private List<BorrowedBookItem> GetFilteredBooks()
+    {
+        var books = _borrowedBooks.AsEnumerable();
+
+        // Search filter
+        if (!string.IsNullOrWhiteSpace(_searchQuery))
+        {
+            var query = _searchQuery.ToLower();
+            books = books.Where(b =>
+                b.Title.ToLower().Contains(query) ||
+                b.Author.ToLower().Contains(query));
+        }
+
+        // Status filter
+        if (!string.IsNullOrWhiteSpace(_statusFilter))
+        {
+            books = books.Where(b => b.Status == _statusFilter);
+        }
+
+        // Sort
+        books = _sortBy switch
+        {
+            "title" => books.OrderBy(b => b.Title),
+            "borrowdate" => books.OrderByDescending(b => b.BorrowDate),
+            _ => books.OrderBy(b => b.DueDate)
+        };
+
+        return books.ToList();
+    }
+
+    private string GetBookStatus(DateTime dueDate)
+    {
+        var daysUntilDue = (dueDate - DateTime.Now).Days;
+
+        if (daysUntilDue < 0)
+            return "Overdue";
+        else if (daysUntilDue <= 3)
+            return "Due Soon";
+        else
+            return "Borrowed";
+    }
+
+    private Color GetStatusColor(string status)
+    {
+        return status switch
+        {
+            "Borrowed" => Color.Success,
+            "Due Soon" => Color.Warning,
+            "Overdue" => Color.Error,
+            _ => Color.Default
+        };
+    }
+
+    private async Task RenewBook(int borrowId)
+    {
+        try
+        {
+            using var context = await DbFactory.CreateDbContextAsync();
+            var borrow = await context.Borrows.FindAsync(borrowId);
+
+            if (borrow == null)
+            {
+                Snackbar.Add("Book not found", Severity.Error);
+                return;
+            }
+
+            if (borrow.RenewCount >= 2)
+            {
+                Snackbar.Add("Maximum renewals reached (2 times)", Severity.Warning);
+                return;
+            }
+
+            borrow.DueDate = borrow.DueDate.AddDays(14); // Extend by 14 days
+            borrow.RenewCount++;
+            borrow.IsRenewed = true;
+            borrow.UpdatedAt = DateTime.Now;
+
+            await context.SaveChangesAsync();
+            await LoadBorrowedBooks();
+
+            Snackbar.Add($"Book renewed successfully! New due date: {borrow.DueDate:MMM dd, yyyy}", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error renewing book: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task OpenReturnDialog(BorrowedBookItem book)
+    {
+        var parameters = new DialogParameters
+        {
+            ["Title"] = book.Title,
+            ["Message"] = $"Are you sure you want to return '{book.Title}'?"
+        };
+
+        var options = new DialogOptions
+        {
+            CloseButton = true,
+            MaxWidth = MaxWidth.Small
+        };
+
+        var dialog = await DialogService.ShowAsync<ConfirmDialog>("Return Book", parameters, options);
+        var result = await dialog.Result;
+
+        if (result is not null && !result.Canceled)
+        {
+            await ReturnBook(book.BorrowId);
+        }
+    }
+
+    private async Task ReturnBook(int borrowId)
+    {
+        try
+        {
+            using var context = await DbFactory.CreateDbContextAsync();
+            var borrow = await context.Borrows
+                .Include(b => b.Book)
+                .FirstOrDefaultAsync(b => b.Id == borrowId);
+
+            if (borrow == null)
+            {
+                Snackbar.Add("Book not found", Severity.Error);
+                return;
+            }
+
+            // Update borrow status
+            borrow.Status = BorrowStatus.Returned;
+            borrow.ReturnDate = DateTime.Now;
+            borrow.UpdatedAt = DateTime.Now;
+
+            // Increment available copies
+            if (borrow.Book != null)
+            {
+                borrow.Book.AvailableCopies++;
+            }
+
+            await context.SaveChangesAsync();
+            await LoadBorrowedBooks();
+
+            Snackbar.Add("Book returned successfully!", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error returning book: {ex.Message}", Severity.Error);
+        }
+    }
+
+    public class BorrowedBookItem
+    {
+        public int BorrowId { get; set; }
+        public string Title { get; set; } = string.Empty;
+        public string Author { get; set; } = string.Empty;
+        public DateTime BorrowDate { get; set; }
+        public DateTime DueDate { get; set; }
+        public string Status { get; set; } = string.Empty;
+        public bool IsRenewed { get; set; }
+        public int RenewCount { get; set; }
+    }
+}

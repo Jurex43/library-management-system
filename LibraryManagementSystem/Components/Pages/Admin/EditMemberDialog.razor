@@ -1,0 +1,139 @@
+@using LibraryManagementSystem.Features.Data.Models
+
+<MudDialog>
+    <DialogContent>
+        <MudForm @ref="_form" @bind-IsValid="@_isValid">
+            <MudGrid Spacing="3">
+                <MudItem xs="12">
+                    <div class="edit-member-header">
+                        <MudAvatar Color="Color.Primary" Size="Size.Large">
+                            @Member.FullName.Substring(0, 1).ToUpper()
+                        </MudAvatar>
+                        <div class="edit-member-title">
+                            <MudText Typo="Typo.h5" Class="fw-bold">Edit Member</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Update member information</MudText>
+                        </div>
+                    </div>
+                </MudItem>
+
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_editModel.FullName"
+                                  Label="Full Name"
+                                  Variant="Variant.Outlined"
+                                  Required="true"
+                                  RequiredError="Full Name is required"
+                                  FullWidth />
+                </MudItem>
+
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="_editModel.Email"
+                                  Label="Email"
+                                  Variant="Variant.Outlined"
+                                  Required="true"
+                                  RequiredError="Email is required"
+                                  InputType="InputType.Email"
+                                  FullWidth />
+                </MudItem>
+
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="_editModel.Username"
+                                  Label="Username"
+                                  Variant="Variant.Outlined"
+                                  Required="true"
+                                  RequiredError="Username is required"
+                                  FullWidth />
+                </MudItem>
+            </MudGrid>
+        </MudForm>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Primary" 
+                   Variant="Variant.Filled" 
+                   OnClick="Submit"
+                   Disabled="@(_isSaving)">
+            @if (_isSaving)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" />
+                <span class="ml-2">Saving...</span>
+            }
+            else
+            {
+                <span>Update Member</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+<style>
+    .edit-member-header {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 24px;
+        padding: 16px;
+        background: linear-gradient(135deg, rgba(102,126,234,0.1) 0%, rgba(118,75,162,0.05) 100%);
+        border-radius: 12px;
+    }
+
+    .edit-member-title {
+        flex: 1;
+    }
+</style>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public User Member { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback<User> OnSave { get; set; }
+
+    private MudForm _form = null!;
+    private bool _isValid;
+    private bool _isSaving;
+    private User _editModel = new();
+
+    protected override void OnInitialized()
+    {
+        _editModel = new User
+        {
+            Id = Member.Id,
+            FullName = Member.FullName,
+            Email = Member.Email,
+            Username = Member.Username,
+            IsActive = Member.IsActive,
+            Role = Member.Role,
+            CreatedAt = Member.CreatedAt
+        };
+    }
+
+    private void Cancel()
+    {
+        MudDialog.Cancel();
+    }
+
+    private async Task Submit()
+    {
+        await _form.ValidateAsync();
+        
+        if (!_isValid)
+            return;
+
+        _isSaving = true;
+        StateHasChanged();
+
+        try
+        {
+            await OnSave.InvokeAsync(_editModel);
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        finally
+        {
+            _isSaving = false;
+            StateHasChanged();
+        }
+    }
+}

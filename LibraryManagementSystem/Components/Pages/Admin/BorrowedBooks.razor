@@ -1,0 +1,839 @@
+@page "/admin-borrowed-books"
+@using LibraryManagementSystem.Features.Data
+@using LibraryManagementSystem.Features.Data.Models
+@using LibraryManagementSystem.Features.Data.Enums
+@using LibraryManagementSystem.Features.Services.Implementations
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject AuthStateService AuthState
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+
+<PageTitle>Borrowed Books - Library Management</PageTitle>
+
+@if (!AuthState.IsAdmin)
+{
+    <MudContainer MaxWidth="MaxWidth.Small" Class="mt-8">
+        <MudAlert Severity="Severity.Error">Access Denied. Admin privileges required.</MudAlert>
+    </MudContainer>
+    return;
+}
+
+<div class="borrowed-books-page">
+    <!-- Header Section -->
+    <div class="page-header">
+        <div class="header-content">
+            <div class="header-left">
+                <MudIcon Icon="@Icons.Material.Filled.LibraryBooks" Class="header-icon" />
+                <div>
+                    <MudText Typo="Typo.h4" Class="header-title">Borrowed Books</MudText>
+                    <MudText Typo="Typo.body2" Class="header-subtitle">Manage all borrowed books and returns</MudText>
+                </div>
+            </div>
+            <div class="header-stats">
+                <div class="stat-card active">
+                    <div class="stat-icon-wrapper">
+                        <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Class="stat-icon" />
+                    </div>
+                    <div class="stat-content">
+                        <MudText Typo="Typo.h5" Class="stat-value">@activeBorrows</MudText>
+                        <MudText Typo="Typo.caption" Class="stat-label">Active</MudText>
+                    </div>
+                </div>
+                <div class="stat-card overdue">
+                    <div class="stat-icon-wrapper">
+                        <MudIcon Icon="@Icons.Material.Filled.Warning" Class="stat-icon" />
+                    </div>
+                    <div class="stat-content">
+                        <MudText Typo="Typo.h5" Class="stat-value">@overdueBorrows</MudText>
+                        <MudText Typo="Typo.caption" Class="stat-label">Overdue</MudText>
+                    </div>
+                </div>
+                <div class="stat-card pending">
+                    <div class="stat-icon-wrapper">
+                        <MudIcon Icon="@Icons.Material.Filled.Schedule" Class="stat-icon" />
+                    </div>
+                    <div class="stat-content">
+                        <MudText Typo="Typo.h5" Class="stat-value">@pendingRequests</MudText>
+                        <MudText Typo="Typo.caption" Class="stat-label">Pending</MudText>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filters Section -->
+    <MudPaper Class="filters-section" Elevation="0">
+        <div class="filters-container">
+            <MudTextField @bind-Value="searchText" 
+                          Placeholder="Search by book, member, or ISBN..." 
+                          Adornment="Adornment.Start" 
+                          AdornmentIcon="@Icons.Material.Filled.Search"
+                          Variant="Variant.Outlined"
+                          Class="search-field"
+                          Immediate="true"
+                          DebounceInterval="300"
+                          OnDebounceIntervalElapsed="FilterBorrows" />
+            
+            <MudSelect @bind-Value="statusFilter" 
+                       Label="Status" 
+                       Variant="Variant.Outlined" 
+                       Class="filter-select"
+                       T="string">
+                <MudSelectItem Value="@("All")">All Status</MudSelectItem>
+                <MudSelectItem Value="@("Pending")">Pending Requests</MudSelectItem>
+                <MudSelectItem Value="@("Active")">Active</MudSelectItem>
+                <MudSelectItem Value="@("Overdue")">Overdue</MudSelectItem>
+                <MudSelectItem Value="@("Returned")">Returned</MudSelectItem>
+            </MudSelect>
+
+            <MudButton Variant="Variant.Filled" 
+                       StartIcon="@Icons.Material.Filled.Refresh" 
+                       Color="Color.Primary"
+                       OnClick="LoadBorrows"
+                       Class="refresh-btn">
+                Refresh
+            </MudButton>
+        </div>
+    </MudPaper>
+
+    <!-- Borrowed Books List -->
+    <div class="borrowed-list">
+        @if (isLoading)
+        {
+            <div class="loading-container">
+                <MudProgressCircular Indeterminate="true" Size="Size.Large" Color="Color.Primary" />
+                <MudText Typo="Typo.body1" Class="mt-4">Loading borrowed books...</MudText>
+            </div>
+        }
+        else if (!filteredBorrows.Any())
+        {
+            <MudPaper Class="empty-state" Elevation="0">
+                <MudIcon Icon="@Icons.Material.Filled.LibraryBooks" Class="empty-icon" />
+                <MudText Typo="Typo.h6" Class="empty-title">No Borrowed Books Found</MudText>
+                <MudText Typo="Typo.body2" Class="empty-subtitle">
+                    @(string.IsNullOrWhiteSpace(searchText) ? "There are no borrowed books at the moment." : "No results match your search criteria.")
+                </MudText>
+            </MudPaper>
+        }
+        else
+        {
+            @foreach (var borrow in filteredBorrows)
+            {
+                <MudPaper Class="@GetBorrowCardClass(borrow)" Elevation="2">
+                    <div class="borrow-card-content">
+                        <!-- Left: Book Info -->
+                        <div class="book-section">
+                            <div class="book-cover">
+                                @if (!string.IsNullOrEmpty(borrow.Book?.CoverImageUrl))
+                                {
+                                    <img src="@borrow.Book.CoverImageUrl" alt="@borrow.Book.Title" />
+                                }
+                                else
+                                {
+                                    <div class="cover-placeholder">
+                                        <MudIcon Icon="@Icons.Material.Filled.MenuBook" />
+                                    </div>
+                                }
+                            </div>
+                            <div class="book-info">
+                                <MudText Typo="Typo.h6" Class="book-title">@borrow.Book?.Title</MudText>
+                                <MudText Typo="Typo.body2" Class="book-author">by @borrow.Book?.Author</MudText>
+                                <MudChip Size="Size.Small" Class="book-isbn" T="string">@borrow.Book?.ISBN</MudChip>
+                            </div>
+                        </div>
+
+                        <!-- Center: Member & Dates -->
+                        <div class="middle-section">
+                            <div class="member-info">
+                                <MudAvatar Color="Color.Primary" Size="Size.Medium" Class="member-avatar">
+                                    @GetMemberInitials(borrow.Member?.FullName)
+                                </MudAvatar>
+                                <div>
+                                    <MudText Typo="Typo.subtitle1" Class="member-name">@borrow.Member?.FullName</MudText>
+                                    <MudText Typo="Typo.body2" Class="member-email">@borrow.Member?.Email</MudText>
+                                </div>
+                            </div>
+                            <div class="dates-info">
+                                <div class="date-row">
+                                    <MudIcon Icon="@Icons.Material.Filled.CalendarToday" Size="Size.Small" Class="date-icon" />
+                                    <MudText Typo="Typo.caption" Class="date-label">Borrowed:</MudText>
+                                    <MudText Typo="Typo.body2" Class="date-value">@borrow.BorrowDate.ToString("MMM dd, yyyy")</MudText>
+                                </div>
+                                <div class="date-row">
+                                    <MudIcon Icon="@Icons.Material.Filled.Event" Size="Size.Small" Class="date-icon" />
+                                    <MudText Typo="Typo.caption" Class="date-label">Due:</MudText>
+                                    <MudText Typo="Typo.body2" Class="@GetDueDateClass(borrow)">@borrow.DueDate.ToString("MMM dd, yyyy")</MudText>
+                                </div>
+                                @if (borrow.ReturnDate.HasValue)
+                                {
+                                    <div class="date-row">
+                                        <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Size="Size.Small" Class="date-icon success" />
+                                        <MudText Typo="Typo.caption" Class="date-label">Returned:</MudText>
+                                        <MudText Typo="Typo.body2" Class="date-value">@borrow.ReturnDate.Value.ToString("MMM dd, yyyy")</MudText>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+
+                        <!-- Right: Status & Actions -->
+                        <div class="actions-section">
+                            <MudChip Color="@GetStatusColor(borrow)" 
+                                     Size="Size.Medium" 
+                                     Class="status-chip"
+                                     T="string">
+                                @GetStatusText(borrow)
+                            </MudChip>
+                            
+                            @if (borrow.Status == BorrowStatus.Requested)
+                            {
+                                <div class="action-buttons">
+                                    <MudButton Variant="Variant.Filled" 
+                                               Color="Color.Success" 
+                                               Size="Size.Small"
+                                               StartIcon="@Icons.Material.Filled.Check"
+                                               OnClick="@(async () => await ApproveRequest(borrow.Id))">
+                                        Approve
+                                    </MudButton>
+                                    <MudButton Variant="Variant.Outlined" 
+                                               Color="Color.Error" 
+                                               Size="Size.Small"
+                                               StartIcon="@Icons.Material.Filled.Close"
+                                               OnClick="@(async () => await CancelRequest(borrow.Id))">
+                                        Reject
+                                    </MudButton>
+                                </div>
+                            }
+                            else if (borrow.Status == BorrowStatus.Borrowed || borrow.Status == BorrowStatus.Overdue)
+                            {
+                                <div class="action-buttons">
+                                    <MudButton Variant="Variant.Filled" 
+                                               Color="Color.Primary" 
+                                               Size="Size.Small"
+                                               StartIcon="@Icons.Material.Filled.KeyboardReturn"
+                                               OnClick="@(async () => await ProcessReturn(borrow.Id))">
+                                        Process Return
+                                    </MudButton>
+                                    @if (GetDaysRemaining(borrow) > 0)
+                                    {
+                                        <MudText Typo="Typo.caption" Class="days-info">
+                                            @GetDaysRemaining(borrow) days left
+                                        </MudText>
+                                    }
+                                    else if (GetDaysRemaining(borrow) < 0)
+                                    {
+                                        <MudText Typo="Typo.caption" Class="days-overdue">
+                                            @Math.Abs(GetDaysRemaining(borrow)) days overdue!
+                                        </MudText>
+                                    }
+                                </div>
+                            }
+                            else if (borrow.Status == BorrowStatus.Returned)
+                            {
+                                <MudText Typo="Typo.caption" Class="returned-text">
+                                    ✓ Completed
+                                </MudText>
+                            }
+                        </div>
+                    </div>
+                </MudPaper>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    private List<Borrow> borrows = new();
+    private List<Borrow> filteredBorrows = new();
+    private bool isLoading = true;
+    private string searchText = "";
+    private string statusFilter = "All";
+    
+    private int activeBorrows = 0;
+    private int overdueBorrows = 0;
+    private int pendingRequests = 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthState.InitializeAsync();
+        
+        if (!AuthState.IsAdmin)
+        {
+            Navigation.NavigateTo("/");
+            return;
+        }
+
+        await LoadBorrows();
+    }
+
+    private async Task LoadBorrows()
+    {
+        isLoading = true;
+        try
+        {
+            using var context = await DbFactory.CreateDbContextAsync();
+            
+            borrows = await context.Borrows
+                .Include(b => b.Book)
+                .Include(b => b.Member)
+                .OrderByDescending(b => b.BorrowDate)
+                .ToListAsync();
+
+            CalculateStats();
+            FilterBorrows();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error loading borrows: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void FilterBorrows()
+    {
+        filteredBorrows = borrows.Where(b =>
+        {
+            bool matchesSearch = string.IsNullOrWhiteSpace(searchText) ||
+                b.Book?.Title?.Contains(searchText, StringComparison.OrdinalIgnoreCase) == true ||
+                b.Book?.ISBN?.Contains(searchText, StringComparison.OrdinalIgnoreCase) == true ||
+                b.Member?.FullName?.Contains(searchText, StringComparison.OrdinalIgnoreCase) == true ||
+                b.Member?.Email?.Contains(searchText, StringComparison.OrdinalIgnoreCase) == true;
+
+            bool matchesStatus = statusFilter == "All" ||
+                (statusFilter == "Pending" && b.Status == BorrowStatus.Requested) ||
+                (statusFilter == "Active" && b.Status == BorrowStatus.Borrowed && GetDaysRemaining(b) >= 0) ||
+                (statusFilter == "Overdue" && (b.Status == BorrowStatus.Overdue || (b.Status == BorrowStatus.Borrowed && GetDaysRemaining(b) < 0))) ||
+                (statusFilter == "Returned" && b.Status == BorrowStatus.Returned);
+
+            return matchesSearch && matchesStatus;
+        }).ToList();
+
+        StateHasChanged();
+    }
+
+    private void CalculateStats()
+    {
+        var today = DateTime.Now.Date;
+        activeBorrows = borrows.Count(b => b.Status == BorrowStatus.Borrowed && b.DueDate.Date >= today);
+        overdueBorrows = borrows.Count(b => b.Status == BorrowStatus.Borrowed && b.DueDate.Date < today);
+        pendingRequests = borrows.Count(b => b.Status == BorrowStatus.Requested);
+    }
+
+    private async Task ApproveRequest(int id)
+    {
+        try
+        {
+            using var context = await DbFactory.CreateDbContextAsync();
+            var borrow = await context.Borrows.Include(b => b.Book).FirstOrDefaultAsync(b => b.Id == id);
+            
+            if (borrow != null)
+            {
+                borrow.Status = BorrowStatus.Borrowed;
+                borrow.ApprovedDate = DateTime.Now;
+                borrow.UpdatedAt = DateTime.Now;
+                
+                if (borrow.Book != null && borrow.Book.AvailableCopies > 0)
+                {
+                    borrow.Book.AvailableCopies--;
+                }
+                
+                await context.SaveChangesAsync();
+                Snackbar.Add("Request approved successfully!", Severity.Success);
+                await LoadBorrows();
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task CancelRequest(int id)
+    {
+        try
+        {
+            using var context = await DbFactory.CreateDbContextAsync();
+            var borrow = await context.Borrows.FindAsync(id);
+            
+            if (borrow != null)
+            {
+                borrow.Status = BorrowStatus.Cancelled;
+                borrow.UpdatedAt = DateTime.Now;
+                await context.SaveChangesAsync();
+                Snackbar.Add("Request rejected", Severity.Info);
+                await LoadBorrows();
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task ProcessReturn(int id)
+    {
+        try
+        {
+            using var context = await DbFactory.CreateDbContextAsync();
+            var borrow = await context.Borrows.Include(b => b.Book).FirstOrDefaultAsync(b => b.Id == id);
+            
+            if (borrow != null)
+            {
+                borrow.Status = BorrowStatus.Returned;
+                borrow.ReturnDate = DateTime.Now;
+                borrow.UpdatedAt = DateTime.Now;
+                
+                if (borrow.Book != null)
+                {
+                    borrow.Book.AvailableCopies++;
+                }
+                
+                await context.SaveChangesAsync();
+                Snackbar.Add("Book returned successfully!", Severity.Success);
+                await LoadBorrows();
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private string GetBorrowCardClass(Borrow borrow)
+    {
+        var baseClass = "borrow-card";
+        if (borrow.Status == BorrowStatus.Requested)
+            return $"{baseClass} pending";
+        if (borrow.Status == BorrowStatus.Returned)
+            return $"{baseClass} returned";
+        if (GetDaysRemaining(borrow) < 0)
+            return $"{baseClass} overdue";
+        return baseClass;
+    }
+
+    private Color GetStatusColor(Borrow borrow)
+    {
+        if (borrow.Status == BorrowStatus.Requested)
+            return Color.Warning;
+        if (borrow.Status == BorrowStatus.Returned)
+            return Color.Success;
+        if (GetDaysRemaining(borrow) < 0)
+            return Color.Error;
+        return Color.Info;
+    }
+
+    private string GetStatusText(Borrow borrow)
+    {
+        if (borrow.Status == BorrowStatus.Requested)
+            return "Pending Approval";
+        if (borrow.Status == BorrowStatus.Returned)
+            return "Returned";
+        if (GetDaysRemaining(borrow) < 0)
+            return "Overdue";
+        return "Active";
+    }
+
+    private string GetDueDateClass(Borrow borrow)
+    {
+        if (borrow.Status == BorrowStatus.Returned)
+            return "date-value";
+        if (GetDaysRemaining(borrow) < 0)
+            return "date-value overdue-text";
+        return "date-value";
+    }
+
+    private int GetDaysRemaining(Borrow borrow)
+    {
+        return (borrow.DueDate.Date - DateTime.Now.Date).Days;
+    }
+
+    private string GetMemberInitials(string? fullName)
+    {
+        if (string.IsNullOrWhiteSpace(fullName))
+            return "?";
+
+        var parts = fullName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 2)
+            return $"{parts[0][0]}{parts[1][0]}".ToUpper();
+        return parts[0][0].ToString().ToUpper();
+    }
+}
+
+<style>
+    .borrowed-books-page {
+        padding: 24px;
+        background: #f8fafc;
+        min-height: 100vh;
+    }
+
+    .page-header {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        border-radius: 20px;
+        padding: 32px;
+        margin-bottom: 24px;
+        box-shadow: 0 10px 30px rgba(102, 126, 234, 0.2);
+    }
+
+    .header-content {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 24px;
+    }
+
+    .header-left {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+    }
+
+    .header-icon {
+        font-size: 48px !important;
+        color: white;
+    }
+
+    .header-title {
+        color: white !important;
+        font-weight: 700;
+        margin: 0;
+    }
+
+    .header-subtitle {
+        color: rgba(255, 255, 255, 0.9) !important;
+        margin-top: 4px;
+    }
+
+    .header-stats {
+        display: flex;
+        gap: 16px;
+    }
+
+    .stat-card {
+        background: rgba(255, 255, 255, 0.15);
+        backdrop-filter: blur(10px);
+        border-radius: 16px;
+        padding: 16px 24px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 130px;
+        border: 2px solid rgba(255, 255, 255, 0.2);
+    }
+
+    .stat-icon-wrapper {
+        width: 48px;
+        height: 48px;
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .stat-card.active .stat-icon-wrapper {
+        background: rgba(16, 185, 129, 0.2);
+    }
+
+    .stat-card.overdue .stat-icon-wrapper {
+        background: rgba(239, 68, 68, 0.2);
+    }
+
+    .stat-card.pending .stat-icon-wrapper {
+        background: rgba(245, 158, 11, 0.2);
+    }
+
+    .stat-icon {
+        font-size: 24px !important;
+        color: white;
+    }
+
+    .stat-value {
+        color: white !important;
+        font-weight: 700;
+        margin: 0;
+    }
+
+    .stat-label {
+        color: rgba(255, 255, 255, 0.9) !important;
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+    }
+
+    .filters-section {
+        background: white;
+        border-radius: 16px;
+        padding: 20px;
+        margin-bottom: 24px;
+    }
+
+    .filters-container {
+        display: flex;
+        gap: 16px;
+        align-items: center;
+    }
+
+    .search-field {
+        flex: 1;
+        min-width: 300px;
+    }
+
+    .filter-select {
+        min-width: 200px;
+    }
+
+    .borrowed-list {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+    }
+
+    .borrow-card {
+        background: white;
+        border-radius: 16px;
+        padding: 24px;
+        transition: all 0.3s ease;
+        border-left: 4px solid #3b82f6;
+    }
+
+    .borrow-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+    }
+
+    .borrow-card.pending {
+        border-left-color: #f59e0b;
+        background: linear-gradient(to right, #fffbeb 0%, white 5%);
+    }
+
+    .borrow-card.overdue {
+        border-left-color: #ef4444;
+        background: linear-gradient(to right, #fef2f2 0%, white 5%);
+    }
+
+    .borrow-card.returned {
+        border-left-color: #10b981;
+        background: linear-gradient(to right, #f0fdf4 0%, white 5%);
+        opacity: 0.85;
+    }
+
+    .borrow-card-content {
+        display: grid;
+        grid-template-columns: 2fr 2fr 1.5fr;
+        gap: 24px;
+        align-items: center;
+    }
+
+    .book-section {
+        display: flex;
+        gap: 16px;
+        align-items: center;
+    }
+
+    .book-cover {
+        width: 70px;
+        height: 100px;
+        border-radius: 8px;
+        overflow: hidden;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        flex-shrink: 0;
+    }
+
+    .book-cover img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .cover-placeholder {
+        width: 100%;
+        height: 100%;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: white;
+        font-size: 28px;
+    }
+
+    .book-title {
+        font-weight: 600;
+        color: #1e293b;
+        margin: 0 0 4px 0;
+    }
+
+    .book-author {
+        color: #64748b;
+        margin: 0 0 8px 0;
+    }
+
+    .book-isbn {
+        background: #f1f5f9;
+        color: #475569;
+        font-size: 11px;
+    }
+
+    .middle-section {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+    }
+
+    .member-info {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+    }
+
+    .member-name {
+        font-weight: 600;
+        color: #1e293b;
+        margin: 0;
+    }
+
+    .member-email {
+        color: #64748b;
+        font-size: 13px;
+        margin: 0;
+    }
+
+    .dates-info {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .date-row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+    }
+
+    .date-icon {
+        color: #94a3b8;
+    }
+
+    .date-icon.success {
+        color: #10b981 !important;
+    }
+
+    .date-label {
+        color: #94a3b8;
+        font-size: 12px;
+        min-width: 70px;
+    }
+
+    .date-value {
+        color: #1e293b;
+        font-weight: 500;
+    }
+
+    .date-value.overdue-text {
+        color: #ef4444;
+        font-weight: 600;
+    }
+
+    .actions-section {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 12px;
+    }
+
+    .status-chip {
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+    }
+
+    .action-buttons {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        width: 100%;
+    }
+
+    .days-info {
+        color: #3b82f6;
+        font-weight: 500;
+        text-align: center;
+    }
+
+    .days-overdue {
+        color: #ef4444;
+        font-weight: 600;
+        text-align: center;
+        animation: pulse 2s ease-in-out infinite;
+    }
+
+    .returned-text {
+        color: #10b981;
+        font-weight: 600;
+    }
+
+    @@keyframes pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.6; }
+    }
+
+    .loading-container, .empty-state {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 80px 20px;
+        background: white;
+        border-radius: 16px;
+        text-align: center;
+    }
+
+    .empty-icon {
+        font-size: 80px !important;
+        color: #cbd5e1;
+        margin-bottom: 16px;
+    }
+
+    @@media (max-width: 1200px) {
+        .borrow-card-content {
+            grid-template-columns: 1fr;
+            gap: 20px;
+        }
+
+        .actions-section {
+            align-items: stretch;
+        }
+    }
+
+    @@media (max-width: 768px) {
+        .borrowed-books-page {
+            padding: 16px;
+        }
+
+        .header-content {
+            flex-direction: column;
+            align-items: flex-start;
+        }
+
+        .header-stats {
+            width: 100%;
+            justify-content: space-between;
+        }
+
+        .stat-card {
+            flex: 1;
+            min-width: 0;
+            padding: 12px;
+        }
+
+        .filters-container {
+            flex-direction: column;
+        }
+
+        .search-field, .filter-select {
+            width: 100%;
+        }
+    }
+</style>

@@ -1,0 +1,139 @@
+@using LibraryManagementSystem.Features.Data.Models
+@using LibraryManagementSystem.Features.Data.Enums
+@inject IDialogService DialogService
+
+<MudDialog>
+    <DialogContent>
+        <MudGrid Spacing="3">
+            <MudItem xs="12">
+                <div class="d-flex justify-space-between align-center">
+                    <MudChip T="string" Color="@GetStatusColor(Transaction.Status)" Variant="Variant.Filled">
+                        Transaction #@Transaction.Id
+                    </MudChip>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        Created: @Transaction.CreatedAt.ToString("MMM dd, yyyy HH:mm")
+                    </MudText>
+                </div>
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudPaper Class="pa-4" Elevation="0" Style="background: #f8f9fa; border-radius: 8px;">
+                    <MudText Typo="Typo.subtitle2" Class="fw-bold mb-2">
+                        <MudIcon Icon="@Icons.Material.Filled.Person" Class="me-2" />
+                        Member
+                    </MudText>
+                    <MudDivider Class="my-2" />
+                    <div class="mb-2">
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">Username:</MudText>
+                        <MudText Typo="Typo.body2" Class="fw-bold">@Transaction.Member?.Username</MudText>
+                    </div>
+                    <div class="mb-2">
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">Email:</MudText>
+                        <MudText Typo="Typo.body2">@Transaction.Member?.Email</MudText>
+                    </div>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudPaper Class="pa-4" Elevation="0" Style="background: #f8f9fa; border-radius: 8px;">
+                    <MudText Typo="Typo.subtitle2" Class="fw-bold mb-2">
+                        <MudIcon Icon="@Icons.Material.Filled.MenuBook" Class="me-2" />
+                        Book
+                    </MudText>
+                    <MudDivider Class="my-2" />
+                    <div class="mb-2">
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">Title:</MudText>
+                        <MudText Typo="Typo.body2" Class="fw-bold">@Transaction.Book?.Title</MudText>
+                    </div>
+                    <div class="mb-2">
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">Author:</MudText>
+                        <MudText Typo="Typo.body2">@Transaction.Book?.Author</MudText>
+                    </div>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12">
+                <MudPaper Class="pa-4" Elevation="0" Style="background: #f8f9fa; border-radius: 8px;">
+                    <MudText Typo="Typo.subtitle2" Class="fw-bold mb-2">
+                        <MudIcon Icon="@Icons.Material.Filled.Event" Class="me-2" />
+                        Dates
+                    </MudText>
+                    <MudDivider Class="my-2" />
+                    <MudGrid Spacing="3">
+                        <MudItem xs="12" sm="4">
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">Borrow Date:</MudText>
+                            <MudText Typo="Typo.body2" Class="fw-bold">@Transaction.BorrowDate.ToString("MMM dd, yyyy")</MudText>
+                        </MudItem>
+                        <MudItem xs="12" sm="4">
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">Due Date:</MudText>
+                            <MudText Typo="Typo.body2" 
+                                      Color="@(Transaction.DueDate < DateTime.Now && Transaction.Status != BorrowStatus.Returned ? Color.Error : Color.Inherit)"
+                                      Class="fw-bold">
+                                @Transaction.DueDate.ToString("MMM dd, yyyy")
+                            </MudText>
+                        </MudItem>
+                        <MudItem xs="12" sm="4">
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">Return Date:</MudText>
+                            <MudText Typo="Typo.body2" Class="fw-bold">
+                                @(Transaction.ReturnDate.HasValue ? Transaction.ReturnDate.Value.ToString("MMM dd, yyyy") : "-")
+                            </MudText>
+                        </MudItem>
+                    </MudGrid>
+                </MudPaper>
+            </MudItem>
+
+            @if (!string.IsNullOrWhiteSpace(Transaction.Notes))
+            {
+                <MudItem xs="12">
+                    <MudPaper Class="pa-4" Elevation="0" Style="background: #f8f9fa; border-radius: 8px;">
+                        <MudText Typo="Typo.subtitle2" Class="fw-bold mb-2">
+                            <MudIcon Icon="@Icons.Material.Filled.Notes" Class="me-2" />
+                            Notes
+                        </MudText>
+                        <MudDivider Class="my-2" />
+                        <MudText Typo="Typo.body2">@Transaction.Notes</MudText>
+                    </MudPaper>
+                </MudItem>
+            }
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Color="Color.Secondary">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<style>
+    .pa-4 { padding: 1rem; }
+    .mb-2 { margin-bottom: 0.5rem; }
+    .my-2 { margin: 0.5rem 0; }
+    .fw-bold { font-weight: 600; }
+    .me-2 { margin-right: 0.5rem; }
+</style>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    [EditorRequired]
+    public Borrow Transaction { get; set; } = null!;
+
+    private Color GetStatusColor(BorrowStatus status)
+    {
+        return status switch
+        {
+            BorrowStatus.Requested => Color.Info,
+            BorrowStatus.Approved => Color.Warning,
+            BorrowStatus.Borrowed => Color.Primary,
+            BorrowStatus.Returned => Color.Success,
+            BorrowStatus.Overdue => Color.Error,
+            BorrowStatus.Cancelled => Color.Secondary,
+            _ => Color.Default
+        };
+    }
+
+    private void Cancel()
+    {
+        MudDialog?.Cancel();
+    }
+}

@@ -1,0 +1,785 @@
+@page "/admin-authors"
+@using LibraryManagementSystem.Features.Data
+@using LibraryManagementSystem.Features.Data.Models
+@using LibraryManagementSystem.Features.Data.Enums
+@using LibraryManagementSystem.Features.Services.Implementations
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject AuthStateService AuthState
+@inject NavigationManager Navigation
+
+<PageTitle>Authors - Library Management</PageTitle>
+
+@if (!AuthState.IsAdmin)
+{
+    <MudContainer MaxWidth="MaxWidth.Small" Class="mt-8">
+        <MudAlert Severity="Severity.Error">Access Denied. Admin privileges required.</MudAlert>
+    </MudContainer>
+    return;
+}
+
+<div class="authors-page">
+    <!-- Header Section -->
+    <div class="page-header">
+        <div class="header-content">
+            <div class="header-left">
+                <MudIcon Icon="@Icons.Material.Filled.Person" Class="header-icon" />
+                <div>
+                    <MudText Typo="Typo.h4" Class="header-title">Authors Insights</MudText>
+                    <MudText Typo="Typo.body2" Class="header-subtitle">Analytics and statistics for all authors</MudText>
+                </div>
+            </div>
+            <div class="header-stats">
+                <div class="stat-card total">
+                    <div class="stat-icon-wrapper">
+                        <MudIcon Icon="@Icons.Material.Filled.People" Class="stat-icon" />
+                    </div>
+                    <div class="stat-content">
+                        <MudText Typo="Typo.h5" Class="stat-value">@totalAuthors</MudText>
+                        <MudText Typo="Typo.caption" Class="stat-label">Total Authors</MudText>
+                    </div>
+                </div>
+                <div class="stat-card books">
+                    <div class="stat-icon-wrapper">
+                        <MudIcon Icon="@Icons.Material.Filled.MenuBook" Class="stat-icon" />
+                    </div>
+                    <div class="stat-content">
+                        <MudText Typo="Typo.h5" Class="stat-value">@totalBooks</MudText>
+                        <MudText Typo="Typo.caption" Class="stat-label">Total Books</MudText>
+                    </div>
+                </div>
+                <div class="stat-card popular">
+                    <div class="stat-icon-wrapper">
+                        <MudIcon Icon="@Icons.Material.Filled.TrendingUp" Class="stat-icon" />
+                    </div>
+                    <div class="stat-content">
+                        <MudText Typo="Typo.h5" Class="stat-value">@mostBorrowedCount</MudText>
+                        <MudText Typo="Typo.caption" Class="stat-label">Most Borrowed</MudText>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Search & Sort -->
+    <MudPaper Class="filters-section" Elevation="0">
+        <div class="filters-container">
+            <MudTextField @bind-Value="searchText" 
+                          Placeholder="Search authors..." 
+                          Adornment="Adornment.Start" 
+                          AdornmentIcon="@Icons.Material.Filled.Search"
+                          Variant="Variant.Outlined"
+                          Class="search-field"
+                          Immediate="true"
+                          DebounceInterval="300"
+                          OnDebounceIntervalElapsed="FilterAuthors" />
+            
+            <MudSelect @bind-Value="sortBy" 
+                       Label="Sort By" 
+                       Variant="Variant.Outlined" 
+                       Class="sort-select"
+                       T="string">
+                <MudSelectItem Value="@("Name")">Name (A-Z)</MudSelectItem>
+                <MudSelectItem Value="@("Books")">Most Books</MudSelectItem>
+                <MudSelectItem Value="@("Borrowed")">Most Borrowed</MudSelectItem>
+                <MudSelectItem Value="@("Popular")">Most Popular</MudSelectItem>
+            </MudSelect>
+
+            <MudButton Variant="Variant.Filled" 
+                       StartIcon="@Icons.Material.Filled.Refresh" 
+                       Color="Color.Primary"
+                       OnClick="LoadAuthors"
+                       Class="refresh-btn">
+                Refresh
+            </MudButton>
+        </div>
+    </MudPaper>
+
+    <!-- Authors Grid -->
+    <div class="authors-grid">
+        @if (isLoading)
+        {
+            <div class="loading-container">
+                <MudProgressCircular Indeterminate="true" Size="Size.Large" Color="Color.Primary" />
+                <MudText Typo="Typo.body1" Class="mt-4">Loading authors...</MudText>
+            </div>
+        }
+        else if (!filteredAuthors.Any())
+        {
+            <MudPaper Class="empty-state" Elevation="0">
+                <MudIcon Icon="@Icons.Material.Filled.Person" Class="empty-icon" />
+                <MudText Typo="Typo.h6" Class="empty-title">No Authors Found</MudText>
+                <MudText Typo="Typo.body2" Class="empty-subtitle">
+                    @(string.IsNullOrWhiteSpace(searchText) ? "Add books to see authors." : "No authors match your search.")
+                </MudText>
+            </MudPaper>
+        }
+        else
+        {
+            @foreach (var author in filteredAuthors)
+            {
+                <MudCard Class="author-card" Elevation="2">
+                    <MudCardContent>
+                        <!-- Author Avatar -->
+                        <div class="author-avatar-section">
+                            <MudAvatar Color="Color.Secondary" Size="Size.Large" Class="author-avatar">
+                                @GetAuthorInitials(author.Name)
+                            </MudAvatar>
+                            @if (author.IsMostBorrowed)
+                            {
+                                <MudChip Color="Color.Warning" Size="Size.Small" Icon="@Icons.Material.Filled.Star" Class="trending-chip" T="string">
+                                    Trending
+                                </MudChip>
+                            }
+                        </div>
+
+                        <!-- Author Name -->
+                        <MudText Typo="Typo.h6" Class="author-name">@author.Name</MudText>
+
+                        <!-- Statistics -->
+                        <div class="author-stats">
+                            <div class="stat-item">
+                                <MudIcon Icon="@Icons.Material.Filled.MenuBook" Size="Size.Small" Class="stat-item-icon" />
+                                <div>
+                                    <MudText Typo="Typo.h6" Class="stat-item-value">@author.BookCount</MudText>
+                                    <MudText Typo="Typo.caption" Class="stat-item-label">Books</MudText>
+                                </div>
+                            </div>
+                            <div class="stat-item">
+                                <MudIcon Icon="@Icons.Material.Filled.LibraryBooks" Size="Size.Small" Class="stat-item-icon" />
+                                <div>
+                                    <MudText Typo="Typo.h6" Class="stat-item-value">@author.TotalCopies</MudText>
+                                    <MudText Typo="Typo.caption" Class="stat-item-label">Copies</MudText>
+                                </div>
+                            </div>
+                            <div class="stat-item">
+                                <MudIcon Icon="@Icons.Material.Filled.TrendingUp" Size="Size.Small" Class="stat-item-icon" />
+                                <div>
+                                    <MudText Typo="Typo.h6" Class="stat-item-value">@author.BorrowCount</MudText>
+                                    <MudText Typo="Typo.caption" Class="stat-item-label">Borrowed</MudText>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Progress Bar -->
+                        <div class="popularity-section">
+                            <div class="popularity-header">
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">Popularity</MudText>
+                                <MudText Typo="Typo.caption" Class="popularity-percent">@author.PopularityPercent%</MudText>
+                            </div>
+                            <MudProgressLinear Color="@GetPopularityColor(author.PopularityPercent)" 
+                                               Value="@author.PopularityPercent" 
+                                               Size="Size.Medium" 
+                                               Rounded="true" />
+                        </div>
+
+                        <!-- Categories -->
+                        @if (author.Categories.Any())
+                        {
+                            <div class="categories-section">
+                                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mb-2">Categories</MudText>
+                                <div class="categories-chips">
+                                    @foreach (var category in author.Categories.Take(3))
+                                    {
+                                        <MudChip Size="Size.Small" Color="Color.Default" T="string">@category</MudChip>
+                                    }
+                                    @if (author.Categories.Count > 3)
+                                    {
+                                        <MudChip Size="Size.Small" Color="Color.Default" T="string">+@(author.Categories.Count - 3)</MudChip>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </MudCardContent>
+                    <MudCardActions>
+                        <MudButton Variant="Variant.Text" 
+                                   Color="Color.Primary" 
+                                   FullWidth="true"
+                                   StartIcon="@Icons.Material.Filled.Visibility"
+                                   OnClick="@(() => ViewAuthorBooks(author.Name))">
+                            View Books
+                        </MudButton>
+                    </MudCardActions>
+                </MudCard>
+            }
+        }
+    </div>
+
+    <!-- Author Books Dialog -->
+    @if (showBooksDialog)
+    {
+        <MudOverlay Visible="true" DarkBackground="true" OnClick="CloseBooksDialog" />
+        <div class="books-dialog">
+            <MudPaper Class="books-dialog-content" Elevation="8">
+                <div class="dialog-header">
+                    <div>
+                        <MudText Typo="Typo.h5" Class="dialog-title">Books by @selectedAuthorName</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">@selectedAuthorBooks.Count books found</MudText>
+                    </div>
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" 
+                                   Color="Color.Default" 
+                                   OnClick="CloseBooksDialog" />
+                </div>
+                <MudDivider />
+                <div class="dialog-body">
+                    @foreach (var book in selectedAuthorBooks)
+                    {
+                        <div class="book-item">
+                            <div class="book-item-cover">
+                                @if (!string.IsNullOrEmpty(book.CoverImageUrl))
+                                {
+                                    <img src="@book.CoverImageUrl" alt="@book.Title" />
+                                }
+                                else
+                                {
+                                    <div class="book-item-placeholder">
+                                        <MudIcon Icon="@Icons.Material.Filled.MenuBook" />
+                                    </div>
+                                }
+                            </div>
+                            <div class="book-item-info">
+                                <MudText Typo="Typo.subtitle1" Class="book-item-title">@book.Title</MudText>
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">@book.PublicationYear</MudText>
+                                <div class="book-item-meta">
+                                    <MudChip Size="Size.Small" Color="Color.Info" T="string">@book.Category</MudChip>
+                                    <MudText Typo="Typo.caption">@book.AvailableCopies/@book.TotalCopies available</MudText>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </MudPaper>
+        </div>
+    }
+</div>
+
+@code {
+    private List<AuthorStats> authors = new();
+    private List<AuthorStats> filteredAuthors = new();
+    private bool isLoading = true;
+    private string searchText = "";
+    private string sortBy = "Name";
+    
+    private int totalAuthors = 0;
+    private int totalBooks = 0;
+    private int mostBorrowedCount = 0;
+
+    private bool showBooksDialog = false;
+    private string selectedAuthorName = "";
+    private List<Book> selectedAuthorBooks = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthState.InitializeAsync();
+        
+        if (!AuthState.IsAdmin)
+        {
+            Navigation.NavigateTo("/");
+            return;
+        }
+
+        await LoadAuthors();
+    }
+
+    private async Task LoadAuthors()
+    {
+        isLoading = true;
+        try
+        {
+            using var context = await DbFactory.CreateDbContextAsync();
+            
+            var books = await context.Books.ToListAsync();
+            var borrows = await context.Borrows.Include(b => b.Book).ToListAsync();
+
+            // Group books by author
+            var authorGroups = books.GroupBy(b => b.Author);
+            
+            authors = authorGroups.Select(g => new AuthorStats
+            {
+                Name = g.Key,
+                BookCount = g.Count(),
+                TotalCopies = g.Sum(b => b.TotalCopies),
+                BorrowCount = borrows.Count(br => br.Book != null && br.Book.Author == g.Key),
+                Categories = g.Select(b => b.Category).Distinct().ToList()
+            }).ToList();
+
+            // Calculate popularity
+            var maxBorrows = authors.Any() ? authors.Max(a => a.BorrowCount) : 1;
+            foreach (var author in authors)
+            {
+                author.PopularityPercent = maxBorrows > 0 ? (int)((author.BorrowCount / (double)maxBorrows) * 100) : 0;
+            }
+
+            // Mark most borrowed
+            if (authors.Any())
+            {
+                var mostBorrowed = authors.OrderByDescending(a => a.BorrowCount).First();
+                mostBorrowed.IsMostBorrowed = true;
+                mostBorrowedCount = mostBorrowed.BorrowCount;
+            }
+
+            totalAuthors = authors.Count;
+            totalBooks = books.Count;
+
+            FilterAuthors();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading authors: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void FilterAuthors()
+    {
+        var query = authors.AsEnumerable();
+
+        // Search filter
+        if (!string.IsNullOrWhiteSpace(searchText))
+        {
+            query = query.Where(a => a.Name.Contains(searchText, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // Sort
+        query = sortBy switch
+        {
+            "Books" => query.OrderByDescending(a => a.BookCount),
+            "Borrowed" => query.OrderByDescending(a => a.BorrowCount),
+            "Popular" => query.OrderByDescending(a => a.PopularityPercent),
+            _ => query.OrderBy(a => a.Name)
+        };
+
+        filteredAuthors = query.ToList();
+        StateHasChanged();
+    }
+
+    private async Task ViewAuthorBooks(string authorName)
+    {
+        try
+        {
+            using var context = await DbFactory.CreateDbContextAsync();
+            selectedAuthorName = authorName;
+            selectedAuthorBooks = await context.Books
+                .Where(b => b.Author == authorName)
+                .OrderBy(b => b.Title)
+                .ToListAsync();
+            showBooksDialog = true;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading author books: {ex.Message}");
+        }
+    }
+
+    private void CloseBooksDialog()
+    {
+        showBooksDialog = false;
+        selectedAuthorName = "";
+        selectedAuthorBooks.Clear();
+    }
+
+    private string GetAuthorInitials(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return "?";
+
+        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 2)
+            return $"{parts[0][0]}{parts[1][0]}".ToUpper();
+        return parts[0][0].ToString().ToUpper();
+    }
+
+    private Color GetPopularityColor(int percent)
+    {
+        if (percent >= 75) return Color.Success;
+        if (percent >= 50) return Color.Info;
+        if (percent >= 25) return Color.Warning;
+        return Color.Default;
+    }
+
+    private class AuthorStats
+    {
+        public string Name { get; set; } = "";
+        public int BookCount { get; set; }
+        public int TotalCopies { get; set; }
+        public int BorrowCount { get; set; }
+        public int PopularityPercent { get; set; }
+        public bool IsMostBorrowed { get; set; }
+        public List<string> Categories { get; set; } = new();
+    }
+}
+
+<style>
+    .authors-page {
+        padding: 24px;
+        background: #f8fafc;
+        min-height: 100vh;
+    }
+
+    .page-header {
+        background: linear-gradient(135deg, #8b5cf6 0%, #6366f1 100%);
+        border-radius: 20px;
+        padding: 32px;
+        margin-bottom: 24px;
+        box-shadow: 0 10px 30px rgba(139, 92, 246, 0.2);
+    }
+
+    .header-content {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 24px;
+    }
+
+    .header-left {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+    }
+
+    .header-icon {
+        font-size: 48px !important;
+        color: white;
+    }
+
+    .header-title {
+        color: white !important;
+        font-weight: 700;
+        margin: 0;
+    }
+
+    .header-subtitle {
+        color: rgba(255, 255, 255, 0.9) !important;
+        margin-top: 4px;
+    }
+
+    .header-stats {
+        display: flex;
+        gap: 16px;
+    }
+
+    .stat-card {
+        background: rgba(255, 255, 255, 0.15);
+        backdrop-filter: blur(10px);
+        border-radius: 16px;
+        padding: 16px 24px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 130px;
+        border: 2px solid rgba(255, 255, 255, 0.2);
+    }
+
+    .stat-icon-wrapper {
+        width: 48px;
+        height: 48px;
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(255, 255, 255, 0.2);
+    }
+
+    .stat-icon {
+        font-size: 24px !important;
+        color: white;
+    }
+
+    .stat-value {
+        color: white !important;
+        font-weight: 700;
+        margin: 0;
+    }
+
+    .stat-label {
+        color: rgba(255, 255, 255, 0.9) !important;
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+    }
+
+    .filters-section {
+        background: white;
+        border-radius: 16px;
+        padding: 20px;
+        margin-bottom: 24px;
+    }
+
+    .filters-container {
+        display: flex;
+        gap: 16px;
+        align-items: center;
+    }
+
+    .search-field {
+        flex: 1;
+        min-width: 300px;
+    }
+
+    .sort-select {
+        min-width: 200px;
+    }
+
+    .authors-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+        gap: 20px;
+    }
+
+    .author-card {
+        border-radius: 16px;
+        transition: all 0.3s ease;
+        border-top: 4px solid #8b5cf6;
+    }
+
+    .author-card:hover {
+        transform: translateY(-4px);
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.12);
+    }
+
+    .author-avatar-section {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 16px;
+    }
+
+    .author-avatar {
+        width: 80px !important;
+        height: 80px !important;
+        font-size: 32px !important;
+    }
+
+    .trending-chip {
+        animation: pulse 2s ease-in-out infinite;
+    }
+
+    .author-name {
+        text-align: center;
+        font-weight: 600;
+        color: #1e293b;
+        margin-bottom: 16px;
+    }
+
+    .author-stats {
+        display: flex;
+        justify-content: space-around;
+        margin-bottom: 16px;
+        padding: 16px 0;
+        border-top: 1px solid #e2e8f0;
+        border-bottom: 1px solid #e2e8f0;
+    }
+
+    .stat-item {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+    }
+
+    .stat-item-icon {
+        color: #8b5cf6;
+    }
+
+    .stat-item-value {
+        font-weight: 700;
+        color: #1e293b;
+        margin: 0;
+    }
+
+    .stat-item-label {
+        color: #64748b;
+        font-size: 11px;
+        text-transform: uppercase;
+    }
+
+    .popularity-section {
+        margin-bottom: 16px;
+    }
+
+    .popularity-header {
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 8px;
+    }
+
+    .popularity-percent {
+        font-weight: 600;
+        color: #8b5cf6;
+    }
+
+    .categories-section {
+        margin-top: 16px;
+    }
+
+    .categories-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .books-dialog {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        z-index: 1400;
+        width: 90%;
+        max-width: 700px;
+        max-height: 80vh;
+    }
+
+    .books-dialog-content {
+        border-radius: 16px;
+        overflow: hidden;
+    }
+
+    .dialog-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        padding: 24px;
+    }
+
+    .dialog-title {
+        font-weight: 700;
+        color: #1e293b;
+        margin: 0;
+    }
+
+    .dialog-body {
+        padding: 24px;
+        max-height: 60vh;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+    }
+
+    .book-item {
+        display: flex;
+        gap: 16px;
+        padding: 16px;
+        background: #f8fafc;
+        border-radius: 12px;
+        transition: all 0.2s ease;
+    }
+
+    .book-item:hover {
+        background: #f1f5f9;
+        transform: translateX(4px);
+    }
+
+    .book-item-cover {
+        width: 60px;
+        height: 85px;
+        border-radius: 6px;
+        overflow: hidden;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        flex-shrink: 0;
+    }
+
+    .book-item-cover img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .book-item-placeholder {
+        width: 100%;
+        height: 100%;
+        background: linear-gradient(135deg, #8b5cf6 0%, #6366f1 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: white;
+        font-size: 24px;
+    }
+
+    .book-item-info {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+
+    .book-item-title {
+        font-weight: 600;
+        color: #1e293b;
+        margin: 0;
+    }
+
+    .book-item-meta {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        margin-top: 8px;
+    }
+
+    .loading-container, .empty-state {
+        grid-column: 1 / -1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 80px 20px;
+        background: white;
+        border-radius: 16px;
+        text-align: center;
+    }
+
+    .empty-icon {
+        font-size: 80px !important;
+        color: #cbd5e1;
+        margin-bottom: 16px;
+    }
+
+    @@keyframes pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.7; }
+    }
+
+    @@media (max-width: 768px) {
+        .authors-page {
+            padding: 16px;
+        }
+
+        .header-content {
+            flex-direction: column;
+            align-items: flex-start;
+        }
+
+        .header-stats {
+            width: 100%;
+            justify-content: space-between;
+        }
+
+        .stat-card {
+            flex: 1;
+            min-width: 0;
+            padding: 12px;
+        }
+
+        .filters-container {
+            flex-direction: column;
+        }
+
+        .search-field, .sort-select {
+            width: 100%;
+        }
+
+        .authors-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .books-dialog {
+            width: 95%;
+        }
+    }
+</style>

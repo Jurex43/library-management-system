@@ -1,0 +1,769 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@using LibraryManagementSystem.Features.Services.Implementations
+@using LibraryManagementSystem.Features.Data.Enums
+@using LibraryManagementSystem.Features.Data
+@using Microsoft.EntityFrameworkCore
+@inject AuthStateService AuthState
+@inject NavigationManager NavigationManager
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject ISnackbar Snackbar
+
+<MudThemeProvider Theme="@_theme" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout>
+    <!-- Modern AppBar with Gradient -->
+    <MudAppBar Elevation="0" Class="modern-appbar">
+        <MudIconButton Icon="@Icons.Material.Filled.Menu" 
+                       Color="Color.Inherit" 
+                       Edge="Edge.Start"
+                       OnClick="@((e) => DrawerToggle())" 
+                       Class="menu-toggle" />
+        
+        <div class="appbar-brand">
+            <MudIcon Icon="@Icons.Material.Filled.LocalLibrary" Size="Size.Medium" Class="brand-icon" />
+            <MudText Typo="Typo.h6" Class="brand-text">LibraryHub</MudText>
+        </div>
+        
+        <MudSpacer />
+        
+        <!-- Search Bar (Desktop) -->
+        <MudHidden Breakpoint="Breakpoint.SmAndDown">
+            <div class="appbar-search">
+                <MudTextField T="string" 
+                              Placeholder="Search books, members..." 
+                              Variant="Variant.Outlined"
+                              Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Filled.Search"
+                              Class="search-field"
+                              Margin="Margin.Dense" />
+            </div>
+        </MudHidden>
+        
+        <MudSpacer />
+        
+        <!-- Notifications (Functional!) -->
+        @if (AuthState.IsAuthenticated)
+        {
+            <MudBadge Content="@_notificationCount" 
+                      Color="@(_notificationCount > 0 ? Color.Error : Color.Default)" 
+                      Overlap="true" 
+                      Class="notification-badge">
+                <MudTooltip Text="Notifications">
+                    <MudIconButton Icon="@Icons.Material.Filled.Notifications" 
+                                   Color="Color.Inherit"
+                                   Class="appbar-icon-btn"
+                                   OnClick="@HandleNotificationClick" />
+                </MudTooltip>
+            </MudBadge>
+        }
+        
+        <!-- User Menu -->
+        <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Class="user-menu">
+            <ActivatorContent>
+                <div class="user-menu-trigger">
+                    <MudAvatar Color="Color.Secondary" Size="Size.Medium" Class="user-avatar">
+                        @GetUserInitials()
+                    </MudAvatar>
+                    <MudHidden Breakpoint="Breakpoint.SmAndDown">
+                        <div class="user-info">
+                            <MudText Typo="Typo.body2" Class="user-name">
+                                @(AuthState.CurrentUser?.FullName ?? "User")
+                            </MudText>
+                            <MudText Typo="Typo.caption" Class="user-role">
+                                @(AuthState.CurrentUser?.Role.ToString() ?? "Guest")
+                            </MudText>
+                        </div>
+                    </MudHidden>
+                    <MudIcon Icon="@Icons.Material.Filled.KeyboardArrowDown" Size="Size.Small" Class="dropdown-icon" />
+                </div>
+            </ActivatorContent>
+            <ChildContent>
+                <div class="user-menu-content">
+                    <div class="user-menu-header">
+                        <MudAvatar Color="Color.Primary" Size="Size.Large">
+                            @GetUserInitials()
+                        </MudAvatar>
+                        <div class="user-menu-info">
+                            <MudText Typo="Typo.body1" Class="fw-bold">@(AuthState.CurrentUser?.FullName ?? "User")</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@(AuthState.CurrentUser?.Email ?? "")</MudText>
+                        </div>
+                    </div>
+                    <MudDivider Class="my-2" />
+                    <MudListItem T="string" Icon="@Icons.Material.Filled.Person" IconColor="Color.Primary">
+                        My Profile
+                    </MudListItem>
+                    <MudListItem T="string" Icon="@Icons.Material.Filled.Settings" IconColor="Color.Info">
+                        Settings
+                    </MudListItem>
+                    <MudListItem T="string" Icon="@Icons.Material.Filled.Help" IconColor="Color.Warning">
+                        Help & Support
+                    </MudListItem>
+                    <MudDivider Class="my-2" />
+                    <MudListItem T="string" 
+                                 Icon="@Icons.Material.Filled.Logout" 
+                                 IconColor="Color.Error"
+                                 OnClick="@(async () => await HandleLogout())">
+                        Logout
+                    </MudListItem>
+                </div>
+            </ChildContent>
+        </MudMenu>
+    </MudAppBar>
+
+    <!-- Modern Sidebar with Gradient -->
+    <MudDrawer @bind-Open="_drawerOpen" 
+               Elevation="0" 
+               Variant="DrawerVariant.Persistent"
+               Class="modern-drawer">
+        
+        <!-- Sidebar Header -->
+        <div class="drawer-header">
+            <div class="drawer-logo">
+                <div class="logo-icon-wrapper">
+                    <MudIcon Icon="@Icons.Material.Filled.MenuBook" Size="Size.Large" Class="logo-icon" />
+                </div>
+                <div class="logo-text">
+                    <MudText Typo="Typo.h6" Class="logo-title">LibraryHub</MudText>
+                    <MudText Typo="Typo.caption" Class="logo-subtitle">
+                        @(AuthState.IsAdmin ? "Admin Portal" : "Member Portal")
+                    </MudText>
+                </div>
+            </div>
+        </div>
+
+        <!-- Navigation Menu -->
+        <div class="drawer-nav">
+            @if (AuthState.IsAdmin)
+            {
+                <!-- Admin Navigation -->
+                <div class="nav-section">
+                    <MudText Typo="Typo.caption" Class="nav-section-title">OVERVIEW</MudText>
+                    <MudNavLink Href="/admin-dashboard" 
+                                Icon="@Icons.Material.Filled.Dashboard" 
+                                Match="NavLinkMatch.All"
+                                Class="nav-link">
+                        <span class="nav-link-text">Dashboard</span>
+                        <MudChip Size="Size.Small" Color="Color.Success" Variant="Variant.Text" Class="nav-badge" T="string">Live</MudChip>
+                    </MudNavLink>
+                </div>
+                
+                <div class="nav-section">
+                    <MudText Typo="Typo.caption" Class="nav-section-title">MANAGEMENT</MudText>
+                    <MudNavLink Href="/admin-books" Icon="@Icons.Material.Filled.MenuBook" Class="nav-link">
+                        <span class="nav-link-text">Books</span>
+                    </MudNavLink>
+                    <MudNavLink Href="/admin-authors" Icon="@Icons.Material.Filled.Person" Class="nav-link">
+                        <span class="nav-link-text">Authors</span>
+                        <MudChip Size="Size.Small" Color="Color.Secondary" Variant="Variant.Text" Class="nav-badge" T="string">Insights</MudChip>
+                    </MudNavLink>
+                    <MudNavLink Href="/admin-borrowed-books" Icon="@Icons.Material.Filled.LibraryBooks" Class="nav-link">
+                        <span class="nav-link-text">Borrowed Books</span>
+                        <MudChip Size="Size.Small" Color="Color.Info" Variant="Variant.Text" Class="nav-badge" T="string">Manage</MudChip>
+                    </MudNavLink>
+                    <MudNavLink Href="/admin-returns" Icon="@Icons.Material.Filled.AssignmentReturn" Class="nav-link">
+                        <span class="nav-link-text">Returns</span>
+                        <MudChip Size="Size.Small" Color="Color.Success" Variant="Variant.Text" Class="nav-badge" T="string">Process</MudChip>
+                    </MudNavLink>
+                </div>
+                
+
+            }
+            else if (AuthState.IsMember)
+            {
+                <!-- Member Navigation -->
+                <div class="nav-section">
+                    <MudText Typo="Typo.caption" Class="nav-section-title">OVERVIEW</MudText>
+                    <MudNavLink Href="/member-dashboard" 
+                                Icon="@Icons.Material.Filled.Dashboard" 
+                                Match="NavLinkMatch.All"
+                                Class="nav-link">
+                        <span class="nav-link-text">Dashboard</span>
+                    </MudNavLink>
+                    <MudNavLink Href="/member-borrow" Icon="@Icons.Material.Filled.Search" Class="nav-link">
+                        <span class="nav-link-text">Browse Books</span>
+                        <MudChip Size="Size.Small" Color="Color.Info" Variant="Variant.Text" Class="nav-badge" T="string">New</MudChip>
+                    </MudNavLink>
+                </div>
+                
+                <div class="nav-section">
+                    <MudText Typo="Typo.caption" Class="nav-section-title">MY LIBRARY</MudText>
+                    <MudNavLink Href="/member-my-books" Icon="@Icons.Material.Filled.MenuBook" Class="nav-link">
+                        <span class="nav-link-text">My Books</span>
+                    </MudNavLink>
+                </div>
+                
+
+            }
+            else
+            {
+                <div class="nav-loading">
+                    <MudProgressCircular Indeterminate="true" Color="Color.Primary" Size="Size.Small" />
+                    <MudText Typo="Typo.caption" Class="mt-2">Loading...</MudText>
+                </div>
+            }
+        </div>
+        
+        <!-- Sidebar Footer -->
+        <div class="drawer-footer">
+            <MudCard Class="user-card" Elevation="0">
+                <MudCardContent Class="user-card-content">
+                    <div class="user-card-avatar">
+                        <MudAvatar Color="Color.Primary" Size="Size.Medium">
+                            @GetUserInitials()
+                        </MudAvatar>
+                        <div class="user-status-indicator"></div>
+                    </div>
+                    <div class="user-card-info">
+                        <MudText Typo="Typo.body2" Class="user-card-name">
+                            @(AuthState.CurrentUser?.FullName ?? "Guest")
+                        </MudText>
+                        <MudText Typo="Typo.caption" Class="user-card-role">
+                            @(AuthState.CurrentUser?.Role.ToString() ?? "Member")
+                        </MudText>
+                    </div>
+                    <MudIconButton Icon="@Icons.Material.Filled.MoreVert" 
+                                   Size="Size.Small" 
+                                   Class="user-card-menu" />
+                </MudCardContent>
+            </MudCard>
+        </div>
+    </MudDrawer>
+
+    <MudMainContent Class="main-content">
+        @Body
+    </MudMainContent>
+</MudLayout>
+
+<style>
+    /* === CSS VARIABLES === */
+    :root {
+        --primary: #667eea;
+        --primary-dark: #5568d3;
+        --secondary: #764ba2;
+        --success: #10b981;
+        --info: #3b82f6;
+        --warning: #f59e0b;
+        --error: #ef4444;
+        --background: #f8fafc;
+        --surface: #ffffff;
+        --text-primary: #1e293b;
+        --text-secondary: #64748b;
+        --border: #e2e8f0;
+        --shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1);
+        --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+        --radius: 12px;
+    }
+
+    /* === MODERN APPBAR === */
+    .modern-appbar {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%) !important;
+        backdrop-filter: blur(10px);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .appbar-brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+
+    .brand-icon {
+        color: white;
+    }
+
+    .brand-text {
+        color: white;
+        font-weight: 700;
+        letter-spacing: -0.5px;
+    }
+
+    .menu-toggle {
+        color: white !important;
+    }
+
+    .appbar-search {
+        max-width: 400px;
+        width: 100%;
+    }
+
+    .search-field {
+        background: rgba(255, 255, 255, 0.15);
+        border-radius: 24px;
+    }
+
+    .search-field input {
+        color: white !important;
+    }
+
+    .search-field ::placeholder {
+        color: rgba(255, 255, 255, 0.7) !important;
+    }
+
+    .notification-badge {
+        margin: 0 8px;
+    }
+
+    .appbar-icon-btn {
+        color: white !important;
+    }
+
+    .user-menu-trigger {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 6px 12px;
+        border-radius: 24px;
+        cursor: pointer;
+        transition: all 0.2s ease;
+    }
+
+    .user-menu-trigger:hover {
+        background: rgba(255, 255, 255, 0.1);
+    }
+
+    .user-avatar {
+        border: 2px solid rgba(255, 255, 255, 0.3);
+    }
+
+    .user-info {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .user-name {
+        color: white;
+        font-weight: 600;
+        line-height: 1.2;
+    }
+
+    .user-role {
+        color: rgba(255, 255, 255, 0.8);
+        font-size: 0.75rem;
+    }
+
+    .dropdown-icon {
+        color: white;
+    }
+
+    .user-menu-content {
+        min-width: 280px;
+    }
+
+    .user-menu-header {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 16px;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+        border-radius: 8px 8px 0 0;
+        margin: -8px -8px 0 -8px;
+    }
+
+    .user-menu-info {
+        flex: 1;
+    }
+
+    /* === MODERN DRAWER === */
+    .modern-drawer {
+        background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+        border-right: 1px solid var(--border);
+    }
+
+    .drawer-header {
+        padding: 24px 20px;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+    }
+
+    .drawer-logo {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+    }
+
+    .logo-icon-wrapper {
+        width: 48px;
+        height: 48px;
+        background: rgba(255, 255, 255, 0.2);
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        backdrop-filter: blur(10px);
+    }
+
+    .logo-icon {
+        color: white;
+    }
+
+    .logo-text {
+        flex: 1;
+    }
+
+    .logo-title {
+        color: white;
+        font-weight: 700;
+        margin: 0;
+        line-height: 1.2;
+    }
+
+    .logo-subtitle {
+        color: rgba(255, 255, 255, 0.9);
+        font-size: 0.75rem;
+        margin-top: 2px;
+    }
+
+    /* === NAVIGATION === */
+    .drawer-nav {
+        padding: 16px 12px;
+        flex: 1;
+        overflow-y: auto;
+    }
+
+    .nav-section {
+        margin-bottom: 24px;
+    }
+
+    .nav-section-title {
+        color: var(--text-secondary);
+        font-weight: 600;
+        font-size: 0.7rem;
+        letter-spacing: 0.5px;
+        padding: 8px 16px;
+        margin-bottom: 4px;
+    }
+
+    .nav-link {
+        display: flex !important;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 16px !important;
+        margin: 4px 0;
+        border-radius: 10px;
+        transition: all 0.2s ease;
+        color: var(--text-primary) !important;
+        font-weight: 500;
+    }
+
+    .nav-link:hover {
+        background: rgba(102, 126, 234, 0.08) !important;
+        transform: translateX(4px);
+    }
+
+    .nav-link.active {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%) !important;
+        color: white !important;
+        box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+    }
+
+    .nav-link.active .mud-icon-root {
+        color: white !important;
+    }
+
+    .nav-link-text {
+        flex: 1;
+        margin-left: 12px;
+    }
+
+    .nav-badge {
+        margin-left: auto;
+        font-size: 0.7rem;
+        height: 20px;
+        padding: 0 8px;
+    }
+
+    .nav-loading {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 40px 20px;
+    }
+
+    /* === DRAWER FOOTER === */
+    .drawer-footer {
+        padding: 16px;
+        border-top: 1px solid var(--border);
+        background: white;
+    }
+
+    .user-card {
+        background: linear-gradient(135deg, rgba(102, 126, 234, 0.05) 0%, rgba(118, 75, 162, 0.05) 100%);
+        border: 1px solid rgba(102, 126, 234, 0.1);
+        border-radius: 12px;
+    }
+
+    .user-card-content {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px !important;
+    }
+
+    .user-card-avatar {
+        position: relative;
+    }
+
+    .user-status-indicator {
+        position: absolute;
+        bottom: 0;
+        right: 0;
+        width: 12px;
+        height: 12px;
+        background: var(--success);
+        border: 2px solid white;
+        border-radius: 50%;
+    }
+
+    .user-card-info {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .user-card-name {
+        font-weight: 600;
+        color: var(--text-primary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .user-card-role {
+        color: var(--text-secondary);
+        font-size: 0.75rem;
+    }
+
+    .user-card-menu {
+        color: var(--text-secondary) !important;
+    }
+
+    /* === MAIN CONTENT === */
+    .main-content {
+        background: var(--background);
+        min-height: 100vh;
+    }
+
+    /* === SCROLLBAR === */
+    .drawer-nav::-webkit-scrollbar {
+        width: 6px;
+    }
+
+    .drawer-nav::-webkit-scrollbar-track {
+        background: transparent;
+    }
+
+    .drawer-nav::-webkit-scrollbar-thumb {
+        background: rgba(102, 126, 234, 0.2);
+        border-radius: 3px;
+    }
+
+    .drawer-nav::-webkit-scrollbar-thumb:hover {
+        background: rgba(102, 126, 234, 0.3);
+    }
+
+    /* === RESPONSIVE === */
+    @@media (max-width: 959px) {
+        .appbar-search {
+            display: none;
+        }
+
+        .user-info {
+            display: none;
+        }
+
+        .drawer-header {
+            padding: 20px 16px;
+        }
+
+        .drawer-nav {
+            padding: 12px 8px;
+        }
+
+        .nav-link {
+            padding: 10px 12px !important;
+        }
+    }
+
+    @@media (max-width: 599px) {
+        .brand-text {
+            display: none;
+        }
+
+        .drawer-footer {
+            padding: 12px;
+        }
+
+        .user-card-content {
+            padding: 10px !important;
+        }
+    }
+
+    /* === ANIMATIONS === */
+    @@keyframes slideIn {
+        from {
+            opacity: 0;
+            transform: translateX(-20px);
+        }
+        to {
+            opacity: 1;
+            transform: translateX(0);
+        }
+    }
+
+    .nav-link {
+        animation: slideIn 0.3s ease-out;
+    }
+
+    /* === ACCESSIBILITY === */
+    @@media (prefers-reduced-motion: reduce) {
+        * {
+            animation: none !important;
+            transition: none !important;
+        }
+    }
+
+    *:focus-visible {
+        outline: 2px solid var(--primary);
+        outline-offset: 2px;
+    }
+</style>
+
+@code {
+    bool _drawerOpen = true;
+    private int _notificationCount = 0;
+
+    private MudTheme _theme = new()
+    {
+        PaletteLight = new PaletteLight()
+        {
+            Primary = "#667eea",
+            Secondary = "#764ba2",
+            AppbarBackground = "#667eea"
+        },
+        PaletteDark = new PaletteDark()
+        {
+            Primary = "#818cf8",
+            Secondary = "#a78bfa"
+        }
+    };
+
+    private bool _isInitialized = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!_isInitialized)
+        {
+            _isInitialized = true;
+            await AuthState.InitializeAsync();
+            AuthState.OnAuthStateChanged += OnAuthStateChanged;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            if (AuthState.IsInitialized)
+            {
+                await LoadNotificationCount();
+            }
+        }
+        
+        if (firstRender && !AuthState.IsInitialized)
+        {
+            await AuthState.EnsureInitializedAsync();
+            await LoadNotificationCount();
+            StateHasChanged();
+        }
+    }
+
+    private void OnAuthStateChanged()
+    {
+        InvokeAsync(async () => 
+        {
+            await LoadNotificationCount();
+            StateHasChanged();
+        });
+    }
+
+    private async Task LoadNotificationCount()
+    {
+        if (!AuthState.IsAuthenticated || AuthState.CurrentUser == null)
+        {
+            _notificationCount = 0;
+            return;
+        }
+
+        try
+        {
+            using var context = await DbFactory.CreateDbContextAsync();
+            
+            if (AuthState.IsAdmin)
+            {
+                _notificationCount = await context.Borrows
+                    .CountAsync(b => b.Status == BorrowStatus.Borrowed && b.DueDate < DateTime.Now);
+            }
+            else if (AuthState.IsMember)
+            {
+                _notificationCount = await context.Borrows
+                    .CountAsync(b => b.MemberId == AuthState.CurrentUser.Id && 
+                                   b.Status == BorrowStatus.Borrowed && 
+                                   b.DueDate < DateTime.Now);
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading notification count: {ex.Message}");
+            _notificationCount = 0;
+        }
+    }
+
+    private void HandleNotificationClick()
+    {
+        if (AuthState.IsAdmin)
+        {
+            NavigationManager.NavigateTo("/admin-transactions");
+            Snackbar.Add("Showing overdue books", Severity.Info);
+        }
+        else if (AuthState.IsMember)
+        {
+            NavigationManager.NavigateTo("/member-my-books");
+            Snackbar.Add("Showing your borrowed books", Severity.Info);
+        }
+    }
+
+    public void Dispose()
+    {
+        AuthState.OnAuthStateChanged -= OnAuthStateChanged;
+    }
+
+    void DrawerToggle()
+    {
+        _drawerOpen = !_drawerOpen;
+    }
+
+    async Task HandleLogout()
+    {
+        await AuthState.LogoutAsync();
+        NavigationManager.NavigateTo("/login");
+    }
+
+    private string GetUserInitials()
+    {
+        var name = AuthState.CurrentUser?.FullName ?? "U";
+        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        
+        if (parts.Length >= 2)
+        {
+            return $"{parts[0][0]}{parts[1][0]}".ToUpper();
+        }
+        
+        return parts.Length > 0 ? parts[0].Substring(0, Math.Min(2, parts[0].Length)).ToUpper() : "U";
+    }
+}

@@ -1,0 +1,1231 @@
+@page "/admin-dashboard"
+@using LibraryManagementSystem.Features.Data
+@using LibraryManagementSystem.Features.Data.Models
+@using LibraryManagementSystem.Features.Data.Enums
+@using LibraryManagementSystem.Features.Services.Implementations
+@using Microsoft.EntityFrameworkCore
+@layout MainLayout
+@rendermode InteractiveServer
+@inject NavigationManager NavigationManager
+@inject AuthStateService AuthState
+@inject IDbContextFactory<AppDbContext> DbFactory
+
+<PageTitle>Admin Dashboard - Library Management System</PageTitle>
+
+<style>
+    /* === PREMIUM ADMIN DASHBOARD DESIGN === */
+    :root {
+        --primary: #0F172A;
+        --primary-light: #1E293B;
+        --primary-accent: #6366F1;
+        --success: #10B981;
+        --success-light: #ECFDF5;
+        --warning: #F59E0B;
+        --warning-light: #FFFBEB;
+        --error: #EF4444;
+        --error-light: #FEF2F2;
+        --info: #0EA5E9;
+        --info-light: #F0F9FF;
+        --surface: #FFFFFF;
+        --background: #F8FAFC;
+        --text-primary: #0F172A;
+        --text-secondary: #64748B;
+        --text-muted: #94A3B8;
+        --border: #E2E8F0;
+        --border-light: #F1F5F9;
+        --shadow-sm: 0 1px 2px 0 rgba(15, 23, 42, 0.05);
+        --shadow-md: 0 4px 6px -1px rgba(15, 23, 42, 0.1), 0 2px 4px -1px rgba(15, 23, 42, 0.06);
+        --shadow-lg: 0 10px 15px -3px rgba(15, 23, 42, 0.1), 0 4px 6px -2px rgba(15, 23, 42, 0.05);
+        --shadow-xl: 0 20px 25px -5px rgba(15, 23, 42, 0.1), 0 10px 10px -5px rgba(15, 23, 42, 0.04);
+        --shadow-2xl: 0 25px 50px -12px rgba(15, 23, 42, 0.25);
+        --radius-sm: 8px;
+        --radius-md: 12px;
+        --radius-lg: 16px;
+        --radius-xl: 24px;
+        --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+        --transition-base: 300ms cubic-bezier(0.4, 0, 0.2, 1);
+        --transition-slow: 500ms cubic-bezier(0.4, 0, 0.2, 1);
+        --spacing-xs: 4px;
+        --spacing-sm: 8px;
+        --spacing-md: 16px;
+        --spacing-lg: 24px;
+        --spacing-xl: 32px;
+        --spacing-2xl: 48px;
+    }
+
+    * {
+        box-sizing: border-box;
+    }
+
+    .smart-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: var(--spacing-xl) var(--spacing-2xl);
+        background: linear-gradient(135deg, #0F172A 0%, #1E293B 50%, #6366F1 100%);
+        border-radius: var(--radius-xl);
+        margin-bottom: var(--spacing-xl);
+        box-shadow: var(--shadow-2xl);
+        position: relative;
+        overflow: hidden;
+    }
+
+    .smart-header::before {
+        content: '';
+        position: absolute;
+        top: -60%;
+        right: -20%;
+        width: 500px;
+        height: 500px;
+        background: radial-gradient(circle, rgba(99, 102, 241, 0.3) 0%, transparent 70%);
+        border-radius: 50%;
+        animation: float 8s ease-in-out infinite;
+    }
+
+    .smart-header::after {
+        content: '';
+        position: absolute;
+        bottom: -80%;
+        left: -25%;
+        width: 600px;
+        height: 600px;
+        background: radial-gradient(circle, rgba(59, 130, 246, 0.2) 0%, transparent 70%);
+        border-radius: 50%;
+        animation: float 10s ease-in-out infinite reverse;
+    }
+
+    @@keyframes float {
+        0%, 100% { transform: translateY(0) scale(1); }
+        50% { transform: translateY(-30px) scale(1.05); }
+    }
+
+    .header-left {
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-sm);
+        position: relative;
+        z-index: 1;
+    }
+
+    .page-title {
+        color: #FFFFFF;
+        font-weight: 800;
+        font-size: 2.5rem;
+        line-height: 1.1;
+        margin: 0;
+        letter-spacing: -0.03em;
+        text-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    }
+
+    .header-right {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-lg);
+        position: relative;
+        z-index: 1;
+    }
+
+    .header-logout-btn {
+        border-radius: var(--radius-md);
+        text-transform: none;
+        font-weight: 700;
+        height: 48px;
+        padding: 0 var(--spacing-xl);
+        background: linear-gradient(135deg, #EF4444 0%, #DC2626 100%) !important;
+        color: #FFFFFF !important;
+        border: none !important;
+        box-shadow: 0 8px 24px -8px rgba(239, 68, 68, 0.6);
+        transition: var(--transition-base);
+        letter-spacing: 0.02em;
+    }
+
+    .header-logout-btn:hover {
+        transform: translateY(-3px) scale(1.02);
+        box-shadow: 0 16px 40px -12px rgba(239, 68, 68, 0.7);
+    }
+
+    .notification-badge {
+        position: relative;
+    }
+
+    .dashboard-container {
+        padding: 0 !important;
+        max-width: 1400px !important;
+    }
+
+    .dashboard-container .mud-grid {
+        align-items: stretch !important;
+    }
+
+    .dashboard-container .mud-card {
+        height: 100% !important;
+        display: flex !important;
+        flex-direction: column !important;
+    }
+
+    .hero-metrics {
+        margin-bottom: var(--spacing-xl);
+    }
+
+    .hero-metrics .mud-item {
+        display: flex !important;
+    }
+
+    .kpi-card {
+        border-radius: var(--radius-lg);
+        border: 1px solid var(--border);
+        background: var(--surface);
+        box-shadow: var(--shadow-sm);
+        transition: var(--transition-base);
+        position: relative;
+        overflow: hidden;
+        height: 100%;
+    }
+
+    .kpi-card::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 5px;
+        height: 100%;
+        transition: var(--transition-base);
+    }
+
+    .kpi-card.primary-accent::before { background: var(--primary); }
+    .kpi-card.success-accent::before { background: var(--success); }
+    .kpi-card.info-accent::before { background: var(--info); }
+    .kpi-card.warning-accent::before { background: var(--warning); }
+    .kpi-card.error-accent::before { background: var(--error); }
+
+    .kpi-card:hover {
+        transform: translateY(-6px);
+        box-shadow: var(--shadow-xl);
+        border-color: transparent;
+    }
+
+    .kpi-card:hover::before {
+        width: 8px;
+    }
+
+    .kpi-card .mud-card-content {
+        padding: var(--spacing-lg);
+    }
+
+    .kpi-header {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-md);
+        margin-bottom: var(--spacing-md);
+    }
+
+    .kpi-icon {
+        width: 56px;
+        height: 56px;
+        border-radius: var(--radius-md);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+
+    .kpi-icon.primary {
+        background: linear-gradient(135deg, var(--primary-light) 0%, #E0E7FF 100%);
+        color: var(--primary);
+    }
+
+    .kpi-icon.success {
+        background: linear-gradient(135deg, var(--success-light) 0%, #D1FAE5 100%);
+        color: var(--success);
+    }
+
+    .kpi-icon.info {
+        background: linear-gradient(135deg, #DBEAFE 0%, #BFDBFE 100%);
+        color: var(--info);
+    }
+
+    .kpi-icon.warning {
+        background: linear-gradient(135deg, var(--warning-light) 0%, #FEF3C7 100%);
+        color: var(--warning);
+    }
+
+    .kpi-icon.error {
+        background: linear-gradient(135deg, var(--error-light) 0%, #FEE2E2 100%);
+        color: var(--error);
+    }
+
+    .kpi-label {
+        color: var(--text-secondary);
+        font-weight: 600;
+        margin: 0;
+        font-size: 0.875rem;
+        letter-spacing: 0.01em;
+    }
+
+    .kpi-number {
+        font-weight: 800;
+        color: var(--text-primary);
+        margin: 0;
+        line-height: 1.1;
+        font-size: 2.25rem !important;
+        letter-spacing: -0.02em;
+    }
+
+    .live-data-section,
+    .analytics-zone,
+    .alert-section {
+        margin-bottom: var(--spacing-xl);
+    }
+
+    .activity-card,
+    .transactions-card,
+    .analytics-card,
+    .alert-card {
+        border-radius: var(--radius-lg);
+        border: 1px solid var(--border);
+        background: var(--surface);
+        box-shadow: var(--shadow-sm);
+        height: 100%;
+        transition: var(--transition-base);
+    }
+
+    .activity-card:hover,
+    .transactions-card:hover,
+    .analytics-card:hover,
+    .alert-card:hover {
+        box-shadow: var(--shadow-md);
+        border-color: var(--border-light);
+    }
+
+    .activity-card .mud-card-header,
+    .transactions-card .mud-card-header,
+    .analytics-card .mud-card-header,
+    .alert-card .mud-card-header {
+        padding: var(--spacing-lg);
+        padding-bottom: var(--spacing-md);
+        border-bottom: 1px solid var(--border-light);
+        background: linear-gradient(180deg, #FAFAFA 0%, #FFFFFF 100%);
+        flex-shrink: 0;
+    }
+
+    .activity-card .mud-card-content,
+    .transactions-card .mud-card-content,
+    .analytics-card .mud-card-content,
+    .alert-card .mud-card-content {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .card-title-section {
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-xs);
+    }
+
+    .card-title {
+        color: var(--text-primary);
+        font-weight: 700;
+        font-size: 1.125rem;
+        margin: 0;
+        line-height: 1.3;
+    }
+
+    .activity-content {
+        max-height: 420px;
+        overflow-y: auto;
+        padding: var(--spacing-sm) 0;
+    }
+
+    .activity-content::-webkit-scrollbar {
+        width: 6px;
+    }
+
+    .activity-content::-webkit-scrollbar-track {
+        background: var(--border-light);
+        border-radius: 3px;
+    }
+
+    .activity-content::-webkit-scrollbar-thumb {
+        background: var(--border);
+        border-radius: 3px;
+    }
+
+    .activity-content::-webkit-scrollbar-thumb:hover {
+        background: var(--text-muted);
+    }
+
+    .activity-timeline {
+        padding: var(--spacing-md) 0;
+    }
+
+    .activity-item {
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-xs);
+    }
+
+    .activity-text {
+        color: var(--text-primary);
+        font-weight: 600;
+        font-size: 0.9375rem;
+    }
+
+    .activity-time {
+        color: var(--text-secondary);
+        font-size: 0.8125rem;
+    }
+
+    .member-cell,
+    .book-cell {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-md);
+    }
+
+    .member-info {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .member-name,
+    .book-title {
+        font-weight: 700;
+        color: var(--text-primary);
+        font-size: 0.9375rem;
+    }
+
+    .alert-card {
+        border: 1px solid #FEE2E2;
+        background: var(--surface);
+        box-shadow: var(--shadow-sm);
+    }
+
+    .alert-header {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-lg);
+    }
+
+    .alert-title-section {
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-xs);
+    }
+
+    .alert-title {
+        color: #DC2626;
+        font-weight: 700;
+        font-size: 1.125rem;
+        margin: 0;
+        line-height: 1.3;
+    }
+
+    .overdue-item {
+        background: #FFFFFF;
+        border-radius: var(--radius-md);
+        padding: var(--spacing-lg);
+        border: 1px solid #FECACA;
+        box-shadow: var(--shadow-sm);
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-md);
+        transition: var(--transition-base);
+    }
+
+    .overdue-item:hover {
+        transform: translateY(-3px);
+        box-shadow: var(--shadow-md);
+        border-color: #F87171;
+    }
+
+    .overdue-info {
+        flex: 1;
+    }
+
+    .overdue-member {
+        font-weight: 700;
+        color: var(--text-primary);
+        font-size: 0.9375rem;
+    }
+
+    .overdue-book {
+        color: var(--text-secondary);
+        margin: var(--spacing-xs) 0;
+        font-size: 0.875rem;
+    }
+
+    .overdue-days {
+        font-weight: 700;
+        font-size: 0.875rem;
+    }
+
+    .overdue-actions {
+        display: flex;
+        gap: var(--spacing-sm);
+        flex-wrap: wrap;
+    }
+
+    @@media (max-width: 1279px) {
+        .smart-header {
+            flex-direction: column;
+            gap: var(--spacing-xl);
+            text-align: center;
+            padding: var(--spacing-xl) var(--spacing-lg);
+        }
+
+        .header-right {
+            justify-content: center;
+            width: 100%;
+        }
+    }
+
+    @@media (max-width: 959px) {
+        .overdue-actions {
+            flex-direction: column;
+        }
+
+        .kpi-card .mud-card-content {
+            padding: var(--spacing-lg);
+        }
+
+        .page-title {
+            font-size: 2rem;
+        }
+    }
+
+    @@media (max-width: 599px) {
+        .smart-header {
+            padding: var(--spacing-lg);
+            border-radius: var(--radius-lg);
+        }
+
+        .page-title {
+            font-size: 1.75rem;
+        }
+
+        .kpi-number {
+            font-size: 2.25rem !important;
+        }
+
+        .overdue-actions {
+            flex-direction: column;
+        }
+    }
+
+    @@media (prefers-reduced-motion: reduce) {
+        * {
+            animation: none !important;
+            transition: none !important;
+        }
+    }
+
+    *:focus-visible {
+        outline: 3px solid var(--primary-accent);
+        outline-offset: 3px;
+        border-radius: var(--radius-sm);
+    }
+
+    .mud-skeleton {
+        border-radius: var(--radius-md);
+    }
+</style>
+
+@if (_isLoading)
+{
+    <div style="display: flex; justify-content: center; align-items: center; min-height: 400px;">
+        <MudProgressCircular Indeterminate="true" Color="Color.Primary" Size="Size.Large" />
+    </div>
+}
+else
+{
+    <!-- SMART HEADER -->
+    <div class="smart-header">
+        <div class="header-left">
+            <MudText Typo="Typo.h4" Class="page-title">Dashboard</MudText>
+        </div>
+        <div class="header-right">
+            <MudButton Variant="Variant.Outlined" 
+                       Color="Color.Error" 
+                       StartIcon="@Icons.Material.Filled.Logout"
+                       OnClick="@HandleLogout"
+                       Class="header-logout-btn">
+                Logout
+            </MudButton>
+        </div>
+    </div>
+
+    <MudContainer MaxWidth="MaxWidth.False" Class="dashboard-container">
+        
+        <!-- HERO METRICS (KPI CARDS) -->
+        <MudGrid Spacing="3" Class="hero-metrics">
+            <MudItem xs="12" sm="6" md="6" lg="3">
+                <MudCard Class="kpi-card primary-accent" @onclick="@(() => NavigateToSection("books"))" Style="cursor: pointer;">
+                    <MudCardContent>
+                        <div class="kpi-header">
+                            <div class="kpi-icon primary">
+                                <MudIcon Icon="@Icons.Material.Filled.MenuBook" Size="Size.Medium" />
+                            </div>
+                            <MudText Typo="Typo.body2" Class="kpi-label">Total Books</MudText>
+                        </div>
+                        <MudText Typo="Typo.h3" Class="kpi-number">@_totalBooks.ToString("N0")</MudText>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+
+            <MudItem xs="12" sm="6" md="6" lg="3">
+                <MudCard Class="kpi-card success-accent" @onclick="@(() => NavigateToSection("members"))" Style="cursor: pointer;">
+                    <MudCardContent>
+                        <div class="kpi-header">
+                            <div class="kpi-icon success">
+                                <MudIcon Icon="@Icons.Material.Filled.People" Size="Size.Medium" />
+                            </div>
+                            <MudText Typo="Typo.body2" Class="kpi-label">Active Members</MudText>
+                        </div>
+                        <MudText Typo="Typo.h3" Class="kpi-number">@_activeMembers.ToString("N0")</MudText>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+
+            <MudItem xs="12" sm="6" md="6" lg="3">
+                <MudCard Class="kpi-card info-accent" @onclick="@(() => NavigationManager.NavigateTo("/admin-transactions"))" Style="cursor: pointer;">
+                    <MudCardContent>
+                        <div class="kpi-header">
+                            <div class="kpi-icon info">
+                                <MudIcon Icon="@Icons.Material.Filled.Today" Size="Size.Medium" />
+                            </div>
+                            <MudText Typo="Typo.body2" Class="kpi-label">Borrowed Today</MudText>
+                        </div>
+                        <MudText Typo="Typo.h3" Class="kpi-number">@_borrowedToday</MudText>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+
+            <MudItem xs="12" sm="6" md="6" lg="3">
+                <MudCard Class="kpi-card warning-accent" @onclick="@(() => NavigateToSection("overdue"))" Style="cursor: pointer;">
+                    <MudCardContent>
+                        <div class="kpi-header">
+                            <div class="kpi-icon warning">
+                                <MudIcon Icon="@Icons.Material.Filled.Warning" Size="Size.Medium" />
+                            </div>
+                            <MudText Typo="Typo.body2" Class="kpi-label">Overdue Books</MudText>
+                        </div>
+                        <MudText Typo="Typo.h3" Class="kpi-number">@_overdueBooks</MudText>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+        </MudGrid>
+
+        <!-- ANALYTICS ZONE -->
+        <MudGrid Spacing="3" Class="analytics-zone">
+            <!-- Borrow Trends Chart -->
+            <MudItem xs="12" lg="8">
+                <MudCard Class="analytics-card" Elevation="0">
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <div class="card-title-section">
+                                <MudText Typo="Typo.h6" Class="card-title">Borrow Trends</MudText>
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">Last 30 days performance</MudText>
+                            </div>
+                        </CardHeaderContent>
+                        <CardHeaderActions>
+                            <MudButtonGroup Variant="Variant.Outlined" Size="Size.Small" Class="chart-period-selector">
+                                <MudButton Class="@GetPeriodButtonClass("7D")" @onclick="@(() => SetPeriod("7D"))">7D</MudButton>
+                                <MudButton Class="@GetPeriodButtonClass("30D")" @onclick="@(() => SetPeriod("30D"))">30D</MudButton>
+                                <MudButton Class="@GetPeriodButtonClass("90D")" @onclick="@(() => SetPeriod("90D"))">90D</MudButton>
+                            </MudButtonGroup>
+                        </CardHeaderActions>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        @if (_isLoadingCharts)
+                        {
+                            <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="350px" />
+                        }
+                        else
+                        {
+                            <MudChart ChartType="ChartType.Line" 
+                                      ChartSeries="@_borrowTrendSeries" 
+                                      Width="100%" 
+                                      Height="350px"
+                                      T="double" />
+                        }
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+
+            <!-- Category Distribution -->
+            <MudItem xs="12" md="6" lg="4">
+                <MudCard Class="analytics-card" Elevation="0">
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <div class="card-title-section">
+                                <MudText Typo="Typo.h6" Class="card-title">Category Distribution</MudText>
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">Popular genres</MudText>
+                            </div>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        @if (_isLoadingCharts)
+                        {
+                            <MudSkeleton SkeletonType="SkeletonType.Circle" Height="250px" />
+                        }
+                        else
+                        {
+                            <MudChart ChartType="ChartType.Donut" 
+                                      ChartSeries="@_categoryDistributionSeries"
+                                      Width="100%" 
+                                      Height="250px"
+                                      T="double" />
+                        }
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+
+            <!-- Popular Books -->
+            <MudItem xs="12" md="6">
+                <MudCard Class="analytics-card" Elevation="0">
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <div class="card-title-section">
+                                <MudText Typo="Typo.h6" Class="card-title">Popular Books</MudText>
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">Most borrowed this month</MudText>
+                            </div>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        @if (_isLoadingCharts)
+                        {
+                            <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="250px" />
+                        }
+                        else
+                        {
+                            <MudChart ChartType="ChartType.Bar" 
+                                      ChartSeries="@_popularBooksSeries"
+                                      Width="100%" 
+                                      Height="250px"
+                                      T="double" />
+                        }
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+        </MudGrid>
+
+        <!-- LIVE DATA TABLES -->
+        <MudGrid Spacing="3" Class="live-data-section">
+            <!-- Recent Activity Feed -->
+            <MudItem xs="12" lg="5">
+                <MudCard Class="activity-card" Elevation="0">
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <div class="card-title-section">
+                                <MudText Typo="Typo.h6" Class="card-title">Recent Activity</MudText>
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">Live transaction feed</MudText>
+                            </div>
+                        </CardHeaderContent>
+                        <CardHeaderActions>
+                            <MudIconButton Icon="@Icons.Material.Filled.Refresh" 
+                                           Size="Size.Small" 
+                                           @onclick="RefreshActivity" />
+                        </CardHeaderActions>
+                    </MudCardHeader>
+                    <MudCardContent Class="activity-content">
+                        <MudTimeline TimelineOrientation="TimelineOrientation.Vertical" Class="activity-timeline">
+                            @foreach (var activity in _recentActivities.Take(8))
+                            {
+                                <MudTimelineItem Color="@ParseColor(activity.Color)" Size="Size.Small">
+                                    <ItemContent>
+                                        <div class="activity-item">
+                                            <MudText Typo="Typo.body2" Class="activity-text">@activity.Description</MudText>
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="activity-time">
+                                                @activity.Timestamp.ToString("HH:mm")
+                                            </MudText>
+                                        </div>
+                                    </ItemContent>
+                                </MudTimelineItem>
+                            }
+                        </MudTimeline>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+
+            <!-- Transactions Table -->
+            <MudItem xs="12" lg="7">
+                <MudCard Class="transactions-card" Elevation="0">
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <div class="card-title-section">
+                                <MudText Typo="Typo.h6" Class="card-title">Recent Transactions</MudText>
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">Latest borrowing activity</MudText>
+                            </div>
+                        </CardHeaderContent>
+                        <CardHeaderActions>
+                            <MudButton Variant="Variant.Outlined" 
+                                       Color="Color.Primary"
+                                       Size="Size.Small"
+                                       StartIcon="@Icons.Material.Filled.List"
+                                       OnClick="@(() => NavigationManager.NavigateTo("/admin-transactions"))">
+                                    View All Transactions
+                                </MudButton>
+                        </CardHeaderActions>
+                    </MudCardHeader>
+                    <MudCardContent Class="pa-0">
+                        <MudTable Items="@_recentTransactions.Take(6)" 
+                                  Hover="true" 
+                                  Breakpoint="Breakpoint.Sm" 
+                                  Elevation="0"
+                                  Class="transactions-table">
+                            <HeaderContent>
+                                <MudTh>Member</MudTh>
+                                <MudTh>Book</MudTh>
+                                <MudTh>Date</MudTh>
+                                <MudTh>Status</MudTh>
+                            </HeaderContent>
+                            <RowTemplate>
+                                <MudTd DataLabel="Member">
+                                    <div class="member-cell">
+                                        <MudAvatar Color="Color.Primary" Size="Size.Small">
+                                            @context.MemberName.Substring(0, 1)
+                                        </MudAvatar>
+                                        <div class="member-info">
+                                            <MudText Typo="Typo.body2" Class="member-name">@context.MemberName</MudText>
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary">ID: @context.MemberId</MudText>
+                                        </div>
+                                    </div>
+                                </MudTd>
+                                <MudTd DataLabel="Book">
+                                    <div class="book-cell">
+                                        <MudText Typo="Typo.body2" Class="book-title">@context.BookTitle</MudText>
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary">@context.Author</MudText>
+                                    </div>
+                                </MudTd>
+                                <MudTd DataLabel="Date">
+                                    <MudText Typo="Typo.body2">@context.DateBorrowed.ToString("MMM dd")</MudText>
+                                </MudTd>
+                                <MudTd DataLabel="Status">
+                                    <MudChip Size="Size.Small" 
+                                             Color="@GetStatusColorFromString(context.Status)" 
+                                             Variant="Variant.Filled"
+                                             T="string">
+                                        @context.Status
+                                    </MudChip>
+                                </MudTd>
+
+                            </RowTemplate>
+                        </MudTable>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+        </MudGrid>
+
+        <!-- ALERT PANEL -->
+        <MudGrid Spacing="3" Class="alert-section">
+            <MudItem xs="12">
+                <MudCard Class="alert-card overdue-alert" Elevation="0">
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <div class="alert-header">
+                                <MudIcon Icon="@Icons.Material.Filled.Warning" Color="Color.Error" Size="Size.Medium" />
+                                <div class="alert-title-section">
+                                    <MudText Typo="Typo.h6" Class="alert-title">Overdue Books Alert</MudText>
+                                    <MudText Typo="Typo.body2" Color="Color.Secondary">@_overdueTransactions.Count books require immediate attention</MudText>
+                                </div>
+                            </div>
+                        </CardHeaderContent>
+
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudGrid Spacing="2">
+                            @foreach (var overdue in _overdueTransactions.Take(4))
+                            {
+                                <MudItem xs="12" sm="6" md="3">
+                                    <div class="overdue-item">
+                                        <div class="overdue-info">
+                                            <MudText Typo="Typo.body2" Class="overdue-member">@overdue.MemberName</MudText>
+                                            <MudText Typo="Typo.caption" Class="overdue-book">@overdue.BookTitle</MudText>
+                                            <MudText Typo="Typo.caption" Color="Color.Error" Class="overdue-days">
+                                                @((DateTime.Now - overdue.DueDate).Days) days overdue
+                                            </MudText>
+                                        </div>
+                                        <div class="overdue-actions">
+                                            <MudButton Size="Size.Small" 
+                                                       Variant="Variant.Filled" 
+                                                       Color="Color.Success"
+                                                       StartIcon="@Icons.Material.Filled.Check"
+                                                       @onclick="@(() => MarkReturned(overdue.Id))">
+                                                    Mark Returned
+                                                </MudButton>
+                                        </div>
+                                    </div>
+                                </MudItem>
+                            }
+                        </MudGrid>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+        </MudGrid>
+
+    </MudContainer>
+}
+
+@code {
+    // UI State
+    private int _notificationCount = 0;
+    private string _selectedPeriod = "30D";
+    private bool _isLoadingCharts = false;
+    private bool _isLoading = true;
+
+    // KPI Data
+    private int _totalBooks = 0;
+    private int _activeMembers = 0;
+    private int _borrowedToday = 0;
+    private int _overdueBooks = 0;
+
+    // Chart Data
+    private List<ChartSeries<double>> _borrowTrendSeries = new();
+    private List<ChartSeries<double>> _categoryDistributionSeries = new();
+    private List<ChartSeries<double>> _popularBooksSeries = new();
+
+    // Activity and Transaction Data
+    private List<ActivityItem> _recentActivities = new();
+    private List<Transaction> _recentTransactions = new();
+    private List<Transaction> _overdueTransactions = new();
+
+    private bool _authInitialized = false;
+    private bool _needsRedirect = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthState.EnsureInitializedAsync();
+        _authInitialized = true;
+        
+        if (!AuthState.IsAuthenticated || !AuthState.IsAdmin)
+        {
+            _needsRedirect = true;
+            return;
+        }
+
+        _isLoadingCharts = true;
+        await LoadDashboardData();
+        _isLoadingCharts = false;
+        _isLoading = false;
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            if (_needsRedirect)
+            {
+                NavigationManager.NavigateTo("/login");
+            }
+            else if (_authInitialized)
+            {
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task LoadDashboardData()
+    {
+        try
+        {
+            using var context = await DbFactory.CreateDbContextAsync();
+
+            _totalBooks = await context.Books.CountAsync();
+            _activeMembers = await context.Users.CountAsync(u => u.Role == UserRole.Member && u.IsActive);
+            
+            var today = DateTime.Today;
+            _borrowedToday = await context.Borrows
+                .CountAsync(b => b.BorrowDate.Date == today);
+            
+            _overdueBooks = await context.Borrows
+                .CountAsync(b => b.Status == BorrowStatus.Borrowed && 
+                                 b.DueDate < DateTime.Now);
+            
+            _notificationCount = _overdueBooks;
+
+            var recentBorrows = await context.Borrows
+                .Include(b => b.Book)
+                .Include(b => b.Member)
+                .OrderByDescending(b => b.CreatedAt)
+                .Take(10)
+                .ToListAsync();
+
+            _recentActivities = recentBorrows.Select(b => new ActivityItem
+            {
+                Icon = GetActivityIcon(b.Status),
+                Title = GetActivityTitle(b.Status),
+                Description = $"{b.Member?.FullName ?? "Unknown"} - {b.Book?.Title ?? "Unknown Book"}",
+                Time = GetTimeAgo(b.CreatedAt),
+                Color = GetActivityColor(b.Status),
+                Timestamp = b.CreatedAt
+            }).ToList();
+
+            _recentTransactions = recentBorrows.Select(b => new Transaction
+            {
+                Id = b.Id,
+                MemberId = b.MemberId.ToString(),
+                MemberName = b.Member?.FullName ?? "Unknown",
+                BookTitle = b.Book?.Title ?? "Unknown",
+                Author = b.Book?.Author ?? "Unknown",
+                DateBorrowed = b.BorrowDate,
+                Status = b.Status.ToString()
+            }).ToList();
+
+            var overdueList = await context.Borrows
+                .Include(b => b.Book)
+                .Include(b => b.Member)
+                .Where(b => b.Status == BorrowStatus.Borrowed && 
+                           b.DueDate < DateTime.Now)
+                .OrderBy(b => b.DueDate)
+                .Take(10)
+                .ToListAsync();
+
+            _overdueTransactions = overdueList.Select(b => new Transaction
+            {
+                Id = b.Id,
+                MemberId = b.MemberId.ToString(),
+                MemberName = b.Member?.FullName ?? "Unknown",
+                BookTitle = b.Book?.Title ?? "Unknown",
+                Author = b.Book?.Author ?? "Unknown",
+                DateBorrowed = b.BorrowDate,
+                DueDate = b.DueDate,
+                Status = "Overdue"
+            }).ToList();
+
+            await LoadChartData(context);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading dashboard data: {ex.Message}");
+        }
+    }
+
+    private async Task LoadChartData(AppDbContext context)
+    {
+        var last7Days = Enumerable.Range(0, 7)
+            .Select(i => DateTime.Today.AddDays(-6 + i))
+            .ToList();
+
+        var borrowCounts = new List<double>();
+        foreach (var day in last7Days)
+        {
+            var count = await context.Borrows
+                .CountAsync(b => b.BorrowDate.Date == day);
+            borrowCounts.Add(count);
+        }
+
+        _borrowTrendSeries = new List<ChartSeries<double>>
+        {
+            new ChartSeries<double>
+            {
+                Name = "Borrows",
+                Data = borrowCounts.ToArray()
+            }
+        };
+
+        var categories = await context.Books
+            .GroupBy(b => b.Category)
+            .Select(g => new { Category = g.Key, Count = g.Count() })
+            .ToListAsync();
+
+        _categoryDistributionSeries = categories.Select(c => new ChartSeries<double>
+        {
+            Name = c.Category,
+            Data = new[] { (double)c.Count }
+        }).ToList();
+
+        var popularBooks = await context.Borrows
+            .GroupBy(b => b.BookId)
+            .Select(g => new { BookId = g.Key, Count = g.Count() })
+            .OrderByDescending(x => x.Count)
+            .Take(5)
+            .ToListAsync();
+
+        var bookIds = popularBooks.Select(p => p.BookId).ToList();
+        var books = await context.Books
+            .Where(b => bookIds.Contains(b.Id))
+            .ToDictionaryAsync(b => b.Id, b => b.Title);
+
+        _popularBooksSeries = popularBooks.Select(p => new ChartSeries<double>
+        {
+            Name = books.ContainsKey(p.BookId) ? books[p.BookId] : "Unknown",
+            Data = new[] { (double)p.Count }
+        }).ToList();
+    }
+
+    private string GetActivityIcon(BorrowStatus status)
+    {
+        return status switch
+        {
+            BorrowStatus.Approved => Icons.Material.Filled.CheckCircle,
+            BorrowStatus.Borrowed => Icons.Material.Filled.Book,
+            BorrowStatus.Returned => Icons.Material.Filled.AssignmentReturn,
+            BorrowStatus.Cancelled => Icons.Material.Filled.Cancel,
+            _ => Icons.Material.Filled.Info
+        };
+    }
+
+    private string GetActivityTitle(BorrowStatus status)
+    {
+        return status switch
+        {
+            BorrowStatus.Approved => "Borrow Approved",
+            BorrowStatus.Borrowed => "Book Borrowed",
+            BorrowStatus.Returned => "Book Returned",
+            BorrowStatus.Cancelled => "Borrow Cancelled",
+            _ => "Activity"
+        };
+    }
+
+    private string GetActivityColor(BorrowStatus status)
+    {
+        return status switch
+        {
+            BorrowStatus.Approved => "success",
+            BorrowStatus.Borrowed => "info",
+            BorrowStatus.Returned => "primary",
+            BorrowStatus.Cancelled => "error",
+            _ => "default"
+        };
+    }
+
+    private Color ParseColor(string colorString)
+    {
+        return colorString switch
+        {
+            "success" => Color.Success,
+            "info" => Color.Info,
+            "primary" => Color.Primary,
+            "error" => Color.Error,
+            _ => Color.Default
+        };
+    }
+
+    private Color GetStatusColor(BorrowStatus status)
+    {
+        return status switch
+        {
+            BorrowStatus.Approved => Color.Success,
+            BorrowStatus.Borrowed => Color.Info,
+            BorrowStatus.Returned => Color.Primary,
+            BorrowStatus.Cancelled => Color.Error,
+            _ => Color.Default
+        };
+    }
+
+    private Color GetStatusColorFromString(string status)
+    {
+        if (Enum.TryParse<BorrowStatus>(status, out var borrowStatus))
+        {
+            return GetStatusColor(borrowStatus);
+        }
+        return Color.Default;
+    }
+
+    private string GetTimeAgo(DateTime dateTime)
+    {
+        var timeSpan = DateTime.Now - dateTime;
+        
+        if (timeSpan.TotalMinutes < 1) return "Just now";
+        if (timeSpan.TotalMinutes < 60) return $"{(int)timeSpan.TotalMinutes}m ago";
+        if (timeSpan.TotalHours < 24) return $"{(int)timeSpan.TotalHours}h ago";
+        if (timeSpan.TotalDays < 7) return $"{(int)timeSpan.TotalDays}d ago";
+        
+        return dateTime.ToString("MMM dd");
+    }
+
+    private void NavigateToSection(string section)
+    {
+        switch (section)
+        {
+            case "books":
+                NavigationManager.NavigateTo("/admin-books");
+                break;
+            case "members":
+                NavigationManager.NavigateTo("/admin-transactions");
+                break;
+            case "transactions":
+                NavigationManager.NavigateTo("/admin-transactions");
+                break;
+            case "overdue":
+                NavigationManager.NavigateTo("/admin-transactions");
+                break;
+        }
+    }
+
+    private string GetPeriodButtonClass(string period)
+    {
+        return _selectedPeriod == period ? "mud-button-filled" : "";
+    }
+
+    private void SetPeriod(string period)
+    {
+        _selectedPeriod = period;
+        StateHasChanged();
+    }
+
+    private async Task RefreshActivity()
+    {
+        await LoadDashboardData();
+    }
+
+
+
+    private async Task MarkReturned(int borrowId)
+    {
+        try
+        {
+            using var context = await DbFactory.CreateDbContextAsync();
+            var borrow = await context.Borrows.FindAsync(borrowId);
+            if (borrow != null)
+            {
+                borrow.Status = BorrowStatus.Returned;
+                borrow.ReturnDate = DateTime.Now;
+                borrow.UpdatedAt = DateTime.Now;
+                
+                var book = await context.Books.FindAsync(borrow.BookId);
+                if (book != null)
+                {
+                    book.AvailableCopies++;
+                }
+                
+                await context.SaveChangesAsync();
+                await LoadDashboardData();
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error marking as returned: {ex.Message}");
+        }
+    }
+
+    private void HandleLogout()
+    {
+        AuthState.Logout();
+        NavigationManager.NavigateTo("/login");
+    }
+
+    public class ActivityItem
+    {
+        public string Icon { get; set; } = string.Empty;
+        public string Title { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+        public string Time { get; set; } = string.Empty;
+        public string Color { get; set; } = string.Empty;
+        public DateTime Timestamp { get; set; }
+        public string Type => Color;
+    }
+
+    public class Transaction
+    {
+        public int Id { get; set; }
+        public string MemberId { get; set; } = string.Empty;
+        public string MemberName { get; set; } = string.Empty;
+        public string BookTitle { get; set; } = string.Empty;
+        public string Author { get; set; } = string.Empty;
+        public DateTime DateBorrowed { get; set; }
+        public DateTime DueDate { get; set; }
+        public string Status { get; set; } = string.Empty;
+    }
+}

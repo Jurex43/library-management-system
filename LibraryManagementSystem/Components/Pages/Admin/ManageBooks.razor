@@ -1,0 +1,347 @@
+@page "/admin-books"
+@using LibraryManagementSystem.Features.Data
+@using LibraryManagementSystem.Features.Data.Models
+@using LibraryManagementSystem.Features.Data.Enums
+@using LibraryManagementSystem.Features.Services.Implementations
+@using Microsoft.EntityFrameworkCore
+@layout MainLayout
+@rendermode InteractiveServer
+@inject NavigationManager NavigationManager
+@inject AuthStateService AuthState
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Manage Books - Library Management System</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="mt-6 mb-12">
+    <div class="d-flex justify-space-between align-center mb-6">
+        <div>
+            <MudText Typo="Typo.h4" Class="fw-bold">Manage Books</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Add, edit, and manage library books</MudText>
+        </div>
+        <MudButton Variant="Variant.Filled" 
+                   Color="Color.Primary" 
+                   StartIcon="@Icons.Material.Filled.Add"
+                   OnClick="OpenAddBookDialog">
+            Add New Book
+        </MudButton>
+    </div>
+
+    <MudCard Elevation="0" Class="mb-4">
+        <MudCardContent>
+            <MudGrid Spacing="3">
+                <MudItem xs="12" sm="6" md="6">
+                    <MudTextField @bind-Value="_searchQuery" 
+                                  Label="Search books" 
+                                  Variant="Variant.Outlined"
+                                  Adornment="Adornment.Start" 
+                                  AdornmentIcon="@Icons.Material.Filled.Search"
+                                  Immediate="true"
+                                  FullWidth />
+                </MudItem>
+                <MudItem xs="12" sm="6" md="6">
+                    <MudSelect @bind-Value="_availabilityFilter" 
+                               Label="Availability" 
+                               Variant="Variant.Outlined"
+                               FullWidth>
+                        <MudSelectItem T="string" Value="@string.Empty">All Books</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("available")">Available</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("unavailable")">Out of Stock</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+            </MudGrid>
+        </MudCardContent>
+    </MudCard>
+
+    <MudCard Elevation="0">
+        <MudCardContent Class="pa-0">
+            <MudTable Items="@FilteredBooks" 
+                      Hover="true" 
+                      Breakpoint="Breakpoint.Sm" 
+                      Loading="@_isLoading"
+                      LoadingProgressColor="Color.Primary">
+                <HeaderContent>
+                    <MudTh>Book Details</MudTh>
+                    <MudTh>ISBN</MudTh>
+                    <MudTh>Year</MudTh>
+                    <MudTh>Copies</MudTh>
+                    <MudTh>Status</MudTh>
+                    <MudTh>Actions</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Book Details">
+                        <div class="d-flex align-center gap-3">
+                            @if (!string.IsNullOrWhiteSpace(context.CoverImageUrl))
+                            {
+                                <div class="book-cover-thumb">
+                                    <img src="@context.CoverImageUrl" alt="@context.Title" />
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="book-icon">
+                                    <MudIcon Icon="@Icons.Material.Filled.Book" Color="Color.Primary" />
+                                </div>
+                            }
+                            <div>
+                                <MudText Typo="Typo.body2" Class="fw-bold">@context.Title</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">by @context.Author</MudText>
+                            </div>
+                        </div>
+                    </MudTd>
+                    <MudTd DataLabel="ISBN">@context.ISBN</MudTd>
+                    <MudTd DataLabel="Year">@context.PublicationYear</MudTd>
+                    <MudTd DataLabel="Copies">
+                        <MudText Typo="Typo.body2">@context.AvailableCopies / @context.TotalCopies</MudText>
+                    </MudTd>
+                    <MudTd DataLabel="Status">
+                        <MudChip T="string" 
+                                 Size="Size.Small" 
+                                 Color="@(context.AvailableCopies > 0 ? Color.Success : Color.Error)">
+                            @(context.AvailableCopies > 0 ? "Available" : "Out of Stock")
+                        </MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="Actions">
+                        <div class="d-flex gap-2">
+                            <MudIconButton Icon="@Icons.Material.Filled.Edit" 
+                                           Color="Color.Primary" 
+                                           Size="Size.Small"
+                                           OnClick="@(() => OpenEditBookDialog(context))" />
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" 
+                                           Color="Color.Error" 
+                                           Size="Size.Small"
+                                           OnClick="@(() => OpenDeleteDialog(context))" />
+                        </div>
+                    </MudTd>
+                </RowTemplate>
+                <NoRecordsContent>
+                    <div class="pa-8 text-center">
+                        <MudIcon Icon="@Icons.Material.Filled.SearchOff" Size="Size.Large" Color="Color.Secondary" />
+                        <MudText Typo="Typo.body1" Class="mt-4">No books found</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">Try adjusting your search or filters</MudText>
+                    </div>
+                </NoRecordsContent>
+            </MudTable>
+        </MudCardContent>
+    </MudCard>
+</MudContainer>
+
+<style>
+    .book-icon {
+        width: 40px;
+        height: 40px;
+        background: rgba(37, 99, 235, 0.1);
+        border-radius: 8px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .book-cover-thumb {
+        width: 40px;
+        height: 60px;
+        border-radius: 4px;
+        overflow: hidden;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        flex-shrink: 0;
+    }
+
+    .book-cover-thumb img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+</style>
+
+@code {
+    private List<Book> _allBooks = new();
+    private List<Book> FilteredBooks => GetFilteredBooks();
+    private bool _isLoading = true;
+
+    private string _searchQuery = "";
+    private string _availabilityFilter = "";
+
+    private bool _authInitialized = false;
+    private bool _needsRedirect = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthState.EnsureInitializedAsync();
+        _authInitialized = true;
+        
+        if (!AuthState.IsAuthenticated || !AuthState.IsAdmin)
+        {
+            _needsRedirect = true;
+            return;
+        }
+
+        await LoadBooks();
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            if (_needsRedirect)
+            {
+                NavigationManager.NavigateTo("/login");
+            }
+            else if (_authInitialized)
+            {
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task LoadBooks()
+    {
+        _isLoading = true;
+        StateHasChanged();
+
+        try
+        {
+            using var context = await DbFactory.CreateDbContextAsync();
+            _allBooks = await context.Books.OrderBy(b => b.Title).ToListAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error loading books: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private List<Book> GetFilteredBooks()
+    {
+        var books = _allBooks.AsEnumerable();
+
+        if (!string.IsNullOrWhiteSpace(_searchQuery))
+        {
+            var query = _searchQuery.ToLower();
+            books = books.Where(b =>
+                b.Title.ToLower().Contains(query) ||
+                b.Author.ToLower().Contains(query) ||
+                b.ISBN.ToLower().Contains(query));
+        }
+
+        if (_availabilityFilter == "available")
+        {
+            books = books.Where(b => b.AvailableCopies > 0);
+        }
+        else if (_availabilityFilter == "unavailable")
+        {
+            books = books.Where(b => b.AvailableCopies == 0);
+        }
+
+        return books.ToList();
+    }
+
+    private async Task OpenAddBookDialog()
+    {
+        var options = new DialogOptions
+        {
+            CloseButton = true,
+            MaxWidth = MaxWidth.Medium,
+            FullWidth = true
+        };
+
+        var dialog = await DialogService.ShowAsync<BookFormDialog>("Add New Book", options);
+        var result = await dialog.Result;
+
+        if (result is not null && !result.Canceled)
+        {
+            await LoadBooks();
+            Snackbar.Add("Book added successfully!", Severity.Success);
+        }
+    }
+
+    private async Task OpenEditBookDialog(Book book)
+    {
+        var parameters = new DialogParameters
+        {
+            ["Book"] = book,
+            ["IsEdit"] = true
+        };
+
+        var options = new DialogOptions
+        {
+            CloseButton = true,
+            MaxWidth = MaxWidth.Medium,
+            FullWidth = true
+        };
+
+        var dialog = await DialogService.ShowAsync<BookFormDialog>("Edit Book", parameters, options);
+        var result = await dialog.Result;
+
+        if (result is not null && !result.Canceled)
+        {
+            await LoadBooks();
+            Snackbar.Add("Book updated successfully!", Severity.Success);
+        }
+    }
+
+    private async Task OpenDeleteDialog(Book book)
+    {
+        var parameters = new DialogParameters
+        {
+            ["Content"] = $"Are you sure you want to delete '{book.Title}'? This action cannot be undone.",
+            ["ButtonText"] = "Delete",
+            ["Color"] = Color.Error
+        };
+
+        var options = new DialogOptions
+        {
+            CloseButton = true,
+            MaxWidth = MaxWidth.Small
+        };
+
+        var dialog = await DialogService.ShowAsync<Member.ConfirmDialog>("Delete Book", parameters, options);
+        var result = await dialog.Result;
+
+        if (result is not null && !result.Canceled)
+        {
+            await DeleteBook(book.Id);
+        }
+    }
+
+    private async Task DeleteBook(int bookId)
+    {
+        try
+        {
+            using var context = await DbFactory.CreateDbContextAsync();
+            var book = await context.Books.FindAsync(bookId);
+
+            if (book != null)
+            {
+                var hasActiveBorrows = await context.Borrows
+                    .AnyAsync(b => b.BookId == bookId && b.Status == BorrowStatus.Borrowed);
+
+                if (hasActiveBorrows)
+                {
+                    Snackbar.Add("Cannot delete book: It has active borrows!", Severity.Error);
+                    return;
+                }
+
+                var borrowHistory = await context.Borrows
+                    .Where(b => b.BookId == bookId)
+                    .ToListAsync();
+
+                context.Borrows.RemoveRange(borrowHistory);
+                context.Books.Remove(book);
+                await context.SaveChangesAsync();
+                await LoadBooks();
+                Snackbar.Add("Book deleted successfully!", Severity.Success);
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error deleting book: {ex.Message}");
+            Console.WriteLine($"Stack trace: {ex.StackTrace}");
+            Snackbar.Add($"Error deleting book: {ex.Message}", Severity.Error);
+        }
+    }
+}

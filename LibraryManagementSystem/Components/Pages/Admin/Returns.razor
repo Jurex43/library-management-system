@@ -1,0 +1,817 @@
+@page "/admin-returns"
+@using LibraryManagementSystem.Features.Data
+@using LibraryManagementSystem.Features.Data.Models
+@using LibraryManagementSystem.Features.Data.Enums
+@using LibraryManagementSystem.Features.Services.Implementations
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject AuthStateService AuthState
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+
+<PageTitle>Returns - Library Management</PageTitle>
+
+@if (!AuthState.IsAdmin)
+{
+    <MudContainer MaxWidth="MaxWidth.Small" Class="mt-8">
+        <MudAlert Severity="Severity.Error">Access Denied. Admin privileges required.</MudAlert>
+    </MudContainer>
+    return;
+}
+
+<div class="returns-page">
+    <!-- Header Section -->
+    <div class="page-header">
+        <div class="header-content">
+            <div class="header-left">
+                <MudIcon Icon="@Icons.Material.Filled.AssignmentReturn" Class="header-icon" />
+                <div>
+                    <MudText Typo="Typo.h4" Class="header-title">Returns Processing</MudText>
+                    <MudText Typo="Typo.body2" Class="header-subtitle">Quick return processing and history</MudText>
+                </div>
+            </div>
+            <div class="header-stats">
+                <div class="stat-card today">
+                    <div class="stat-icon-wrapper">
+                        <MudIcon Icon="@Icons.Material.Filled.Today" Class="stat-icon" />
+                    </div>
+                    <div class="stat-content">
+                        <MudText Typo="Typo.h5" Class="stat-value">@todayReturns</MudText>
+                        <MudText Typo="Typo.caption" Class="stat-label">Today</MudText>
+                    </div>
+                </div>
+                <div class="stat-card week">
+                    <div class="stat-icon-wrapper">
+                        <MudIcon Icon="@Icons.Material.Filled.DateRange" Class="stat-icon" />
+                    </div>
+                    <div class="stat-content">
+                        <MudText Typo="Typo.h5" Class="stat-value">@weekReturns</MudText>
+                        <MudText Typo="Typo.caption" Class="stat-label">This Week</MudText>
+                    </div>
+                </div>
+                <div class="stat-card late">
+                    <div class="stat-icon-wrapper">
+                        <MudIcon Icon="@Icons.Material.Filled.EventBusy" Class="stat-icon" />
+                    </div>
+                    <div class="stat-content">
+                        <MudText Typo="Typo.h5" Class="stat-value">@lateReturns</MudText>
+                        <MudText Typo="Typo.caption" Class="stat-label">Late Returns</MudText>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick Return Section -->
+    <MudPaper Class="quick-return-section" Elevation="0">
+        <div class="section-header">
+            <MudIcon Icon="@Icons.Material.Filled.FlashOn" Class="section-icon" />
+            <MudText Typo="Typo.h6" Class="section-title">Quick Return</MudText>
+        </div>
+        <div class="quick-return-form">
+            <MudTextField @bind-Value="quickSearchText" 
+                          Placeholder="Scan ISBN or search book title..." 
+                          Adornment="Adornment.Start" 
+                          AdornmentIcon="@Icons.Material.Filled.QrCodeScanner"
+                          Variant="Variant.Outlined"
+                          Class="quick-search"
+                          Immediate="true"
+                          OnKeyDown="HandleQuickSearch" />
+            <MudButton Variant="Variant.Filled" 
+                       Color="Color.Success" 
+                       Size="Size.Large"
+                       StartIcon="@Icons.Material.Filled.Check"
+                       OnClick="ProcessQuickReturn"
+                       Class="quick-return-btn">
+                Process Return
+            </MudButton>
+        </div>
+        @if (!string.IsNullOrEmpty(quickReturnMessage))
+        {
+            <MudAlert Severity="@quickReturnSeverity" Class="mt-4">@quickReturnMessage</MudAlert>
+        }
+    </MudPaper>
+
+    <!-- Tabs Section -->
+    <MudPaper Class="tabs-section" Elevation="0">
+        <MudTabs @bind-ActivePanelIndex="activeTab" Elevation="0" Rounded="true" Color="Color.Primary">
+            <MudTabPanel Text="Pending Returns" Icon="@Icons.Material.Filled.Schedule">
+                <div class="tab-content">
+                    @if (isLoading)
+                    {
+                        <div class="loading-container">
+                            <MudProgressCircular Indeterminate="true" Size="Size.Large" Color="Color.Primary" />
+                        </div>
+                    }
+                    else if (!pendingReturns.Any())
+                    {
+                        <div class="empty-state">
+                            <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Class="empty-icon" />
+                            <MudText Typo="Typo.h6">All Caught Up!</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">No pending returns at the moment</MudText>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="returns-grid">
+                            @foreach (var borrow in pendingReturns)
+                            {
+                                <MudCard Class="@GetReturnCardClass(borrow)" Elevation="2">
+                                    <MudCardContent>
+                                        <div class="return-card-header">
+                                            <div class="book-info-compact">
+                                                <div class="book-cover-small">
+                                                    @if (!string.IsNullOrEmpty(borrow.Book?.CoverImageUrl))
+                                                    {
+                                                        <img src="@borrow.Book.CoverImageUrl" alt="@borrow.Book.Title" />
+                                                    }
+                                                    else
+                                                    {
+                                                        <div class="cover-placeholder-small">
+                                                            <MudIcon Icon="@Icons.Material.Filled.MenuBook" />
+                                                        </div>
+                                                    }
+                                                </div>
+                                                <div>
+                                                    <MudText Typo="Typo.subtitle1" Class="book-title-compact">@borrow.Book?.Title</MudText>
+                                                    <MudText Typo="Typo.caption" Color="Color.Secondary">@borrow.Book?.Author</MudText>
+                                                </div>
+                                            </div>
+                                            @if (GetDaysOverdue(borrow) > 0)
+                                            {
+                                                <MudChip Color="Color.Error" Size="Size.Small" T="string">@GetDaysOverdue(borrow)d Overdue</MudChip>
+                                            }
+                                            else
+                                            {
+                                                <MudChip Color="Color.Success" Size="Size.Small" T="string">On Time</MudChip>
+                                            }
+                                        </div>
+                                        
+                                        <MudDivider Class="my-3" />
+                                        
+                                        <div class="member-info-compact">
+                                            <MudAvatar Color="Color.Primary" Size="Size.Small">
+                                                @GetMemberInitials(borrow.Member?.FullName)
+                                            </MudAvatar>
+                                            <div>
+                                                <MudText Typo="Typo.body2" Class="fw-bold">@borrow.Member?.FullName</MudText>
+                                                <MudText Typo="Typo.caption" Color="Color.Secondary">@borrow.Member?.Email</MudText>
+                                            </div>
+                                        </div>
+                                        
+                                        <div class="dates-compact mt-3">
+                                            <div class="date-item-compact">
+                                                <MudIcon Icon="@Icons.Material.Filled.CalendarToday" Size="Size.Small" />
+                                                <MudText Typo="Typo.caption">Borrowed: @borrow.BorrowDate.ToString("MMM dd")</MudText>
+                                            </div>
+                                            <div class="date-item-compact">
+                                                <MudIcon Icon="@Icons.Material.Filled.Event" Size="Size.Small" />
+                                                <MudText Typo="Typo.caption" Class="@(GetDaysOverdue(borrow) > 0 ? "text-error" : "")">
+                                                    Due: @borrow.DueDate.ToString("MMM dd")
+                                                </MudText>
+                                            </div>
+                                        </div>
+                                    </MudCardContent>
+                                    <MudCardActions>
+                                        <MudButton Variant="Variant.Filled" 
+                                                   Color="Color.Success" 
+                                                   FullWidth="true"
+                                                   StartIcon="@Icons.Material.Filled.Check"
+                                                   OnClick="@(async () => await ProcessReturn(borrow.Id))">
+                                            Process Return
+                                        </MudButton>
+                                    </MudCardActions>
+                                </MudCard>
+                            }
+                        </div>
+                    }
+                </div>
+            </MudTabPanel>
+            
+            <MudTabPanel Text="Return History" Icon="@Icons.Material.Filled.History">
+                <div class="tab-content">
+                    <div class="history-filters mb-4">
+                        <MudTextField @bind-Value="historySearchText" 
+                                      Placeholder="Search history..." 
+                                      Adornment="Adornment.Start" 
+                                      AdornmentIcon="@Icons.Material.Filled.Search"
+                                      Variant="Variant.Outlined"
+                                      Class="history-search"
+                                      Immediate="true"
+                                      DebounceInterval="300"
+                                      OnDebounceIntervalElapsed="FilterHistory" />
+                        <MudSelect @bind-Value="historyPeriod" 
+                                   Label="Period" 
+                                   Variant="Variant.Outlined"
+                                   T="string">
+                            <MudSelectItem Value="@("Today")">Today</MudSelectItem>
+                            <MudSelectItem Value="@("Week")">This Week</MudSelectItem>
+                            <MudSelectItem Value="@("Month")">This Month</MudSelectItem>
+                            <MudSelectItem Value="@("All")">All Time</MudSelectItem>
+                        </MudSelect>
+                    </div>
+                    
+                    @if (isLoading)
+                    {
+                        <div class="loading-container">
+                            <MudProgressCircular Indeterminate="true" Size="Size.Large" Color="Color.Primary" />
+                        </div>
+                    }
+                    else if (!filteredHistory.Any())
+                    {
+                        <div class="empty-state">
+                            <MudIcon Icon="@Icons.Material.Filled.History" Class="empty-icon" />
+                            <MudText Typo="Typo.h6">No Return History</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">No returns found for the selected period</MudText>
+                        </div>
+                    }
+                    else
+                    {
+                        <MudTimeline TimelineOrientation="TimelineOrientation.Vertical" TimelinePosition="TimelinePosition.Start">
+                            @foreach (var borrow in filteredHistory)
+                            {
+                                <MudTimelineItem Color="@(GetDaysOverdue(borrow) > 0 ? Color.Error : Color.Success)" Size="Size.Small">
+                                    <ItemOpposite>
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                            @borrow.ReturnDate?.ToString("MMM dd, yyyy")
+                                        </MudText>
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                            @borrow.ReturnDate?.ToString("hh:mm tt")
+                                        </MudText>
+                                    </ItemOpposite>
+                                    <ItemContent>
+                                        <MudPaper Class="history-item" Elevation="1">
+                                            <div class="history-item-content">
+                                                <div class="history-book-info">
+                                                    <MudText Typo="Typo.subtitle1" Class="fw-bold">@borrow.Book?.Title</MudText>
+                                                    <MudText Typo="Typo.body2" Color="Color.Secondary">by @borrow.Book?.Author</MudText>
+                                                </div>
+                                                <div class="history-member-info">
+                                                    <MudAvatar Color="Color.Primary" Size="Size.Small">
+                                                        @GetMemberInitials(borrow.Member?.FullName)
+                                                    </MudAvatar>
+                                                    <MudText Typo="Typo.body2">@borrow.Member?.FullName</MudText>
+                                                </div>
+                                                <div class="history-status">
+                                                    @if (GetDaysOverdue(borrow) > 0)
+                                                    {
+                                                        <MudChip Color="Color.Error" Size="Size.Small" Icon="@Icons.Material.Filled.Warning" T="string">
+                                                            Late by @GetDaysOverdue(borrow) days
+                                                        </MudChip>
+                                                    }
+                                                    else
+                                                    {
+                                                        <MudChip Color="Color.Success" Size="Size.Small" Icon="@Icons.Material.Filled.CheckCircle" T="string">
+                                                            On Time
+                                                        </MudChip>
+                                                    }
+                                                </div>
+                                            </div>
+                                        </MudPaper>
+                                    </ItemContent>
+                                </MudTimelineItem>
+                            }
+                        </MudTimeline>
+                    }
+                </div>
+            </MudTabPanel>
+        </MudTabs>
+    </MudPaper>
+</div>
+
+@code {
+    private List<Borrow> allBorrows = new();
+    private List<Borrow> pendingReturns = new();
+    private List<Borrow> returnHistory = new();
+    private List<Borrow> filteredHistory = new();
+    private bool isLoading = true;
+    private int activeTab = 0;
+    
+    private string quickSearchText = "";
+    private string quickReturnMessage = "";
+    private Severity quickReturnSeverity = Severity.Info;
+    
+    private string historySearchText = "";
+    private string historyPeriod = "Week";
+    
+    private int todayReturns = 0;
+    private int weekReturns = 0;
+    private int lateReturns = 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthState.InitializeAsync();
+        
+        if (!AuthState.IsAdmin)
+        {
+            Navigation.NavigateTo("/");
+            return;
+        }
+
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            using var context = await DbFactory.CreateDbContextAsync();
+            
+            allBorrows = await context.Borrows
+                .Include(b => b.Book)
+                .Include(b => b.Member)
+                .OrderByDescending(b => b.BorrowDate)
+                .ToListAsync();
+
+            pendingReturns = allBorrows
+                .Where(b => b.Status == BorrowStatus.Borrowed || b.Status == BorrowStatus.Overdue)
+                .OrderBy(b => b.DueDate)
+                .ToList();
+
+            returnHistory = allBorrows
+                .Where(b => b.Status == BorrowStatus.Returned && b.ReturnDate.HasValue)
+                .OrderByDescending(b => b.ReturnDate)
+                .ToList();
+
+            CalculateStats();
+            FilterHistory();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error loading data: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void CalculateStats()
+    {
+        var today = DateTime.Now.Date;
+        var weekAgo = today.AddDays(-7);
+        
+        todayReturns = returnHistory.Count(b => b.ReturnDate?.Date == today);
+        weekReturns = returnHistory.Count(b => b.ReturnDate?.Date >= weekAgo);
+        lateReturns = returnHistory.Count(b => b.ReturnDate > b.DueDate);
+    }
+
+    private void FilterHistory()
+    {
+        var filtered = returnHistory.ToList();
+        
+        // Search filter
+        if (!string.IsNullOrWhiteSpace(historySearchText))
+        {
+            var search = historySearchText.ToLower();
+            filtered = filtered.Where(b =>
+                (b.Book != null && b.Book.Title != null && b.Book.Title.ToLower().Contains(search)) ||
+                (b.Member != null && b.Member.FullName != null && b.Member.FullName.ToLower().Contains(search))).ToList();
+        }
+        
+        // Period filter
+        var today = DateTime.Now.Date;
+        filtered = historyPeriod switch
+        {
+            "Today" => filtered.Where(b => b.ReturnDate.HasValue && b.ReturnDate.Value.Date == today).ToList(),
+            "Week" => filtered.Where(b => b.ReturnDate.HasValue && b.ReturnDate.Value.Date >= today.AddDays(-7)).ToList(),
+            "Month" => filtered.Where(b => b.ReturnDate.HasValue && b.ReturnDate.Value.Date >= today.AddMonths(-1)).ToList(),
+            _ => filtered
+        };
+        
+        filteredHistory = filtered;
+        StateHasChanged();
+    }
+
+    private async Task ProcessQuickReturn()
+    {
+        if (string.IsNullOrWhiteSpace(quickSearchText))
+        {
+            quickReturnMessage = "Please enter a book ISBN or title";
+            quickReturnSeverity = Severity.Warning;
+            return;
+        }
+
+        try
+        {
+            using var context = await DbFactory.CreateDbContextAsync();
+            
+            var borrow = await context.Borrows
+                .Include(b => b.Book)
+                .Include(b => b.Member)
+                .Where(b => (b.Status == BorrowStatus.Borrowed || b.Status == BorrowStatus.Overdue) &&
+                           (b.Book!.ISBN.Contains(quickSearchText) || b.Book.Title.Contains(quickSearchText)))
+                .FirstOrDefaultAsync();
+
+            if (borrow == null)
+            {
+                quickReturnMessage = "No active borrow found for this book";
+                quickReturnSeverity = Severity.Warning;
+                return;
+            }
+
+            await ProcessReturnInternal(borrow.Id, context);
+            
+            quickReturnMessage = $"✓ Successfully returned: {borrow.Book?.Title}";
+            quickReturnSeverity = Severity.Success;
+            quickSearchText = "";
+            
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            quickReturnMessage = $"Error: {ex.Message}";
+            quickReturnSeverity = Severity.Error;
+        }
+    }
+
+    private async Task ProcessReturn(int id)
+    {
+        try
+        {
+            using var context = await DbFactory.CreateDbContextAsync();
+            await ProcessReturnInternal(id, context);
+            Snackbar.Add("Book returned successfully!", Severity.Success);
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task ProcessReturnInternal(int id, AppDbContext context)
+    {
+        var borrow = await context.Borrows
+            .Include(b => b.Book)
+            .FirstOrDefaultAsync(b => b.Id == id);
+        
+        if (borrow != null)
+        {
+            borrow.Status = BorrowStatus.Returned;
+            borrow.ReturnDate = DateTime.Now;
+            borrow.UpdatedAt = DateTime.Now;
+            
+            if (borrow.Book != null)
+            {
+                borrow.Book.AvailableCopies++;
+            }
+            
+            await context.SaveChangesAsync();
+        }
+    }
+
+    private async Task HandleQuickSearch(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await ProcessQuickReturn();
+        }
+    }
+
+    private string GetReturnCardClass(Borrow borrow)
+    {
+        return GetDaysOverdue(borrow) > 0 ? "return-card overdue" : "return-card";
+    }
+
+    private int GetDaysOverdue(Borrow borrow)
+    {
+        if (borrow.ReturnDate.HasValue)
+        {
+            return (borrow.ReturnDate.Value.Date - borrow.DueDate.Date).Days;
+        }
+        return (DateTime.Now.Date - borrow.DueDate.Date).Days;
+    }
+
+    private string GetMemberInitials(string? fullName)
+    {
+        if (string.IsNullOrWhiteSpace(fullName))
+            return "?";
+
+        var parts = fullName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 2)
+            return $"{parts[0][0]}{parts[1][0]}".ToUpper();
+        return parts[0][0].ToString().ToUpper();
+    }
+}
+
+<style>
+    .returns-page {
+        padding: 24px;
+        background: #f8fafc;
+        min-height: 100vh;
+    }
+
+    .page-header {
+        background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+        border-radius: 20px;
+        padding: 32px;
+        margin-bottom: 24px;
+        box-shadow: 0 10px 30px rgba(16, 185, 129, 0.2);
+    }
+
+    .header-content {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 24px;
+    }
+
+    .header-left {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+    }
+
+    .header-icon {
+        font-size: 48px !important;
+        color: white;
+    }
+
+    .header-title {
+        color: white !important;
+        font-weight: 700;
+        margin: 0;
+    }
+
+    .header-subtitle {
+        color: rgba(255, 255, 255, 0.9) !important;
+        margin-top: 4px;
+    }
+
+    .header-stats {
+        display: flex;
+        gap: 16px;
+    }
+
+    .stat-card {
+        background: rgba(255, 255, 255, 0.15);
+        backdrop-filter: blur(10px);
+        border-radius: 16px;
+        padding: 16px 24px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 130px;
+        border: 2px solid rgba(255, 255, 255, 0.2);
+    }
+
+    .stat-icon-wrapper {
+        width: 48px;
+        height: 48px;
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(255, 255, 255, 0.2);
+    }
+
+    .stat-icon {
+        font-size: 24px !important;
+        color: white;
+    }
+
+    .stat-value {
+        color: white !important;
+        font-weight: 700;
+        margin: 0;
+    }
+
+    .stat-label {
+        color: rgba(255, 255, 255, 0.9) !important;
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+    }
+
+    .quick-return-section {
+        background: white;
+        border-radius: 16px;
+        padding: 24px;
+        margin-bottom: 24px;
+    }
+
+    .section-header {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 20px;
+    }
+
+    .section-icon {
+        font-size: 28px !important;
+        color: #10b981;
+    }
+
+    .section-title {
+        color: #1e293b;
+        font-weight: 600;
+        margin: 0;
+    }
+
+    .quick-return-form {
+        display: flex;
+        gap: 16px;
+        align-items: center;
+    }
+
+    .quick-search {
+        flex: 1;
+    }
+
+    .quick-return-btn {
+        height: 56px;
+        min-width: 180px;
+    }
+
+    .tabs-section {
+        background: white;
+        border-radius: 16px;
+        padding: 24px;
+    }
+
+    .tab-content {
+        padding: 24px 0;
+    }
+
+    .returns-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+        gap: 20px;
+    }
+
+    .return-card {
+        border-left: 4px solid #10b981;
+        transition: all 0.3s ease;
+    }
+
+    .return-card.overdue {
+        border-left-color: #ef4444;
+    }
+
+    .return-card:hover {
+        transform: translateY(-4px);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+    }
+
+    .return-card-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 12px;
+    }
+
+    .book-info-compact {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        flex: 1;
+    }
+
+    .book-cover-small {
+        width: 50px;
+        height: 70px;
+        border-radius: 6px;
+        overflow: hidden;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        flex-shrink: 0;
+    }
+
+    .book-cover-small img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .cover-placeholder-small {
+        width: 100%;
+        height: 100%;
+        background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: white;
+        font-size: 20px;
+    }
+
+    .book-title-compact {
+        font-weight: 600;
+        color: #1e293b;
+        margin: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+    }
+
+    .member-info-compact {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+    }
+
+    .dates-compact {
+        display: flex;
+        gap: 16px;
+    }
+
+    .date-item-compact {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        color: #64748b;
+    }
+
+    .text-error {
+        color: #ef4444 !important;
+        font-weight: 600;
+    }
+
+    .history-filters {
+        display: flex;
+        gap: 16px;
+    }
+
+    .history-search {
+        flex: 1;
+    }
+
+    .history-item {
+        padding: 16px;
+        border-radius: 12px;
+    }
+
+    .history-item-content {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    }
+
+    .history-book-info {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+
+    .history-member-info {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+    }
+
+    .loading-container, .empty-state {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 60px 20px;
+        text-align: center;
+    }
+
+    .empty-icon {
+        font-size: 64px !important;
+        color: #cbd5e1;
+        margin-bottom: 16px;
+    }
+
+    @@media (max-width: 768px) {
+        .returns-page {
+            padding: 16px;
+        }
+
+        .header-content {
+            flex-direction: column;
+            align-items: flex-start;
+        }
+
+        .header-stats {
+            width: 100%;
+            justify-content: space-between;
+        }
+
+        .stat-card {
+            flex: 1;
+            min-width: 0;
+            padding: 12px;
+        }
+
+        .quick-return-form {
+            flex-direction: column;
+        }
+
+        .quick-return-btn {
+            width: 100%;
+        }
+
+        .returns-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .history-filters {
+            flex-direction: column;
+        }
+    }
+</style>

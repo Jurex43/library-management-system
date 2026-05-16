@@ -1,0 +1,666 @@
+@page "/"
+@page "/login"
+@using LibraryManagementSystem.Features.Services.Implementations
+@layout AuthLayout
+@rendermode InteractiveServer
+@inject NavigationManager NavigationManager
+@inject IAuthService AuthService
+@inject AuthStateService AuthState
+
+<div class="login-wrapper">
+    <MudGrid Class="login-grid" Spacing="0">
+        
+        <!-- Left Panel - Branding (Desktop Only) -->
+        <MudHidden Breakpoint="Breakpoint.MdAndDown">
+            <MudItem xs="12" lg="7" Class="branding-panel">
+                <div class="branding-content">
+                    <div class="brand-logo">
+                        <MudIcon Icon="@Icons.Material.Filled.LocalLibrary" Class="brand-icon" />
+                    </div>
+                    <MudText Typo="Typo.h3" Class="brand-title">
+                        Library Management System
+                    </MudText>
+                    <MudText Typo="Typo.h6" Class="brand-tagline">
+                        Organize. Manage. Empower Knowledge.
+                    </MudText>
+                    <div class="brand-illustration">
+                        <MudIcon Icon="@Icons.Material.Filled.MenuBook" Class="illustration-icon" />
+                        <MudIcon Icon="@Icons.Material.Filled.Book" Class="illustration-icon" />
+                        <MudIcon Icon="@Icons.Material.Filled.ImportContacts" Class="illustration-icon" />
+                    </div>
+                </div>
+            </MudItem>
+        </MudHidden>
+
+        <!-- Right Panel - Login Form -->
+        <MudItem xs="12" lg="5" Class="form-panel">
+            <div class="form-container">
+                
+                <!-- Mobile Logo -->
+                <MudHidden Breakpoint="Breakpoint.LgAndUp">
+                    <div class="mobile-logo">
+                        <MudIcon Icon="@Icons.Material.Filled.LocalLibrary" Class="mobile-logo-icon" />
+                        <MudText Typo="Typo.h6" Class="mobile-logo-text">Library Hub</MudText>
+                    </div>
+                </MudHidden>
+
+                <!-- Login Card -->
+                <MudPaper Elevation="0" Class="login-card">
+                    
+                    <!-- Header -->
+                    <div class="card-header">
+                        <MudText Typo="Typo.h4" Class="card-title">Welcome Back</MudText>
+                        <MudText Typo="Typo.body1" Class="card-subtitle">Sign in to continue</MudText>
+                    </div>
+
+                    <!-- Error Message (Top) -->
+                    @if (!string.IsNullOrEmpty(_errorMessage) && _alertSeverity == Severity.Error)
+                    {
+                        <MudAlert Severity="Severity.Error" 
+                                  Variant="Variant.Filled" 
+                                  Dense="true"
+                                  Class="error-alert"
+                                  CloseIconClicked="ClearError"
+                                  ShowCloseIcon="true">
+                            @_errorMessage
+                        </MudAlert>
+                    }
+
+                    <!-- Success Message -->
+                    @if (!string.IsNullOrEmpty(_errorMessage) && _alertSeverity == Severity.Success)
+                    {
+                        <MudAlert Severity="Severity.Success" 
+                                  Variant="Variant.Filled" 
+                                  Dense="true"
+                                  Class="success-alert">
+                            @_errorMessage
+                        </MudAlert>
+                    }
+
+                    <!-- Role Selection (Segmented Control) -->
+                    <div class="role-selector">
+                        <MudText Typo="Typo.body2" Class="role-label">Select Role</MudText>
+                        <MudButtonGroup Class="role-buttons" OverrideStyles="false">
+                            <MudButton Variant="@(_selectedRole == "Admin" ? Variant.Filled : Variant.Outlined)"
+                                       Color="Color.Primary"
+                                       Class="role-button"
+                                       OnClick="@(() => SelectRole("Admin"))">
+                                <MudIcon Icon="@Icons.Material.Filled.AdminPanelSettings" Size="Size.Small" Class="mr-2" />
+                                Admin
+                            </MudButton>
+                            <MudButton Variant="@(_selectedRole == "Member" ? Variant.Filled : Variant.Outlined)"
+                                       Color="Color.Primary"
+                                       Class="role-button"
+                                       OnClick="@(() => SelectRole("Member"))">
+                                <MudIcon Icon="@Icons.Material.Filled.Person" Size="Size.Small" Class="mr-2" />
+                                Member
+                            </MudButton>
+                        </MudButtonGroup>
+                    </div>
+
+                    <!-- Login Form -->
+                    <MudForm @ref="_form" @bind-IsValid="@_isFormValid" Class="login-form">
+                        
+                        <!-- Email/Username Input -->
+                        <MudTextField @bind-Value="_username" 
+                                      Label="Email or Username" 
+                                      Variant="Variant.Outlined"
+                                      Adornment="Adornment.Start"
+                                      AdornmentIcon="@Icons.Material.Filled.Email"
+                                      Required="true"
+                                      RequiredError="Email or username is required"
+                                      Class="form-input"
+                                      Immediate="true"
+                                      @ref="_usernameField" />
+
+                        <!-- Password Input -->
+                        <MudTextField @bind-Value="_password" 
+                                      Label="Password" 
+                                      Variant="Variant.Outlined"
+                                      InputType="@_passwordInputType"
+                                      Adornment="Adornment.End"
+                                      AdornmentIcon="@_passwordIcon"
+                                      OnAdornmentClick="TogglePasswordVisibility"
+                                      Required="true"
+                                      RequiredError="Password is required"
+                                      Class="form-input"
+                                      Immediate="true"
+                                      OnKeyDown="HandleKeyDown" />
+
+                        <!-- Remember Me & Forgot Password -->
+                        <div class="form-options">
+                            <MudCheckBox @bind-Value="_rememberMe" 
+                                         Label="Remember Me" 
+                                         Color="Color.Primary"
+                                         Dense="true"
+                                         Class="remember-checkbox" />
+                            <MudLink Href="/forgot-password" 
+                                     Typo="Typo.body2" 
+                                     Class="forgot-link">
+                                Forgot Password?
+                            </MudLink>
+                        </div>
+
+                        <!-- Login Button -->
+                        <MudButton Variant="Variant.Filled" 
+                                   Color="Color.Primary" 
+                                   Size="Size.Large"
+                                   FullWidth="true"
+                                   OnClick="HandleLogin"
+                                   Disabled="@(!_isFormValid || _isLoading)"
+                                   Class="login-button">
+                            @if (_isLoading)
+                            {
+                                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                                <span>Signing in...</span>
+                            }
+                            else
+                            {
+                                <span>Sign In</span>
+                            }
+                        </MudButton>
+
+                    </MudForm>
+
+                    <!-- Footer -->
+                    <div class="card-footer">
+                        <MudText Typo="Typo.body2" Class="footer-text">
+                            Don't have an account? 
+                            <MudLink Href="/register" Class="footer-link">Sign up</MudLink>
+                        </MudText>
+                    </div>
+
+                </MudPaper>
+            </div>
+        </MudItem>
+
+    </MudGrid>
+</div>
+
+
+
+@code {
+    private MudForm? _form;
+    private MudTextField<string>? _usernameField;
+    private bool _isFormValid;
+    private bool _isLoading = false;
+    private bool _rememberMe = false;
+    private string _username = "";
+    private string _password = "";
+    private string _selectedRole = "Member";
+    private string _errorMessage = "";
+    private Severity _alertSeverity = Severity.Error;
+    
+    private bool _passwordVisible = false;
+    private InputType _passwordInputType = InputType.Password;
+    private string _passwordIcon = Icons.Material.Filled.VisibilityOff;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Ensure auth is initialized
+        await AuthState.EnsureInitializedAsync();
+        
+        // If already authenticated, redirect to dashboard
+        if (AuthState.IsAuthenticated)
+        {
+            NavigationManager.NavigateTo(AuthState.GetDashboardRoute(), replace: true);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && _usernameField != null)
+        {
+            await _usernameField.FocusAsync();
+        }
+    }
+
+    private void SelectRole(string role)
+    {
+        _selectedRole = role;
+        _errorMessage = "";
+    }
+
+    private void TogglePasswordVisibility()
+    {
+        if (_passwordVisible)
+        {
+            _passwordVisible = false;
+            _passwordInputType = InputType.Password;
+            _passwordIcon = Icons.Material.Filled.VisibilityOff;
+        }
+        else
+        {
+            _passwordVisible = true;
+            _passwordInputType = InputType.Text;
+            _passwordIcon = Icons.Material.Filled.Visibility;
+        }
+    }
+
+    private void ClearError()
+    {
+        _errorMessage = "";
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && _isFormValid && !_isLoading)
+        {
+            await HandleLogin();
+        }
+    }
+
+    private async Task HandleLogin()
+    {
+        await _form!.ValidateAsync();
+        
+        if (!_isFormValid)
+            return;
+
+        _isLoading = true;
+        _errorMessage = "";
+        StateHasChanged();
+
+        try
+        {
+            var user = await AuthService.LoginAsync(_username, _password, _selectedRole);
+            
+            if (user != null)
+            {
+                // Set the authenticated user in the auth state
+                await AuthState.SetUserAsync(user);
+                
+                _alertSeverity = Severity.Success;
+                _errorMessage = $"Welcome back, {user.FullName}!";
+                StateHasChanged();
+                await Task.Delay(1000);
+                
+                // Route based on user role
+                NavigationManager.NavigateTo(AuthState.GetDashboardRoute());
+            }
+            else
+            {
+                _alertSeverity = Severity.Error;
+                _errorMessage = $"Invalid credentials for {_selectedRole}. Please check your username and password.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _alertSeverity = Severity.Error;
+            _errorMessage = $"Error: {ex.Message}";
+            Console.WriteLine($"Login error: {ex}");
+        }
+
+        _isLoading = false;
+        StateHasChanged();
+    }
+}
+
+<style>
+    /* === ROOT VARIABLES === */
+    :root {
+        --primary-color: #2563EB;
+        --primary-hover: #1d4ed8;
+        --background: #F1F5F9;
+        --surface: #FFFFFF;
+        --text-primary: #0F172A;
+        --text-secondary: #64748B;
+        --border-color: #E2E8F0;
+        --error-color: #DC2626;
+        --success-color: #16A34A;
+        --spacing-unit: 8px;
+    }
+
+    /* === LAYOUT === */
+    .login-wrapper {
+        min-height: 100vh;
+        background: var(--background);
+        display: flex;
+        align-items: stretch;
+    }
+
+    .login-grid {
+        width: 100%;
+        margin: 0 !important;
+    }
+
+    /* === BRANDING PANEL (Desktop) === */
+    .branding-panel {
+        background: linear-gradient(135deg, #EFF6FF 0%, #DBEAFE 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: calc(var(--spacing-unit) * 5);
+        position: relative;
+        overflow: hidden;
+    }
+
+    .branding-panel::before {
+        content: '';
+        position: absolute;
+        top: -50%;
+        right: -50%;
+        width: 100%;
+        height: 100%;
+        background: radial-gradient(circle, rgba(37, 99, 235, 0.1) 0%, transparent 70%);
+        animation: float 20s ease-in-out infinite;
+    }
+
+    @@keyframes float {
+        0%, 100% { transform: translate(0, 0); }
+        50% { transform: translate(-30px, -30px); }
+    }
+
+    .branding-content {
+        position: relative;
+        z-index: 1;
+        text-align: center;
+        max-width: 500px;
+    }
+
+    .brand-logo {
+        margin-bottom: calc(var(--spacing-unit) * 3);
+    }
+
+    .brand-icon {
+        font-size: 80px !important;
+        color: var(--primary-color);
+    }
+
+    .brand-title {
+        color: var(--text-primary);
+        font-weight: 700;
+        margin-bottom: calc(var(--spacing-unit) * 2);
+        line-height: 1.2;
+    }
+
+    .brand-tagline {
+        color: var(--text-secondary);
+        font-weight: 400;
+        margin-bottom: calc(var(--spacing-unit) * 6);
+    }
+
+    .brand-illustration {
+        display: flex;
+        justify-content: center;
+        gap: calc(var(--spacing-unit) * 4);
+        margin-top: calc(var(--spacing-unit) * 6);
+    }
+
+    .illustration-icon {
+        font-size: 60px !important;
+        color: var(--primary-color);
+        opacity: 0.6;
+        animation: bounce 3s ease-in-out infinite;
+    }
+
+    .illustration-icon:nth-child(2) {
+        animation-delay: 0.5s;
+    }
+
+    .illustration-icon:nth-child(3) {
+        animation-delay: 1s;
+    }
+
+    @@keyframes bounce {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-10px); }
+    }
+
+    /* === FORM PANEL === */
+    .form-panel {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: calc(var(--spacing-unit) * 5);
+        background: var(--surface);
+        overflow-y: auto;
+    }
+
+    .form-container {
+        width: 100%;
+        max-width: 420px;
+        animation: fadeIn 0.6s ease-out;
+    }
+
+    @@keyframes fadeIn {
+        from {
+            opacity: 0;
+            transform: translateY(20px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    /* === MOBILE LOGO === */
+    .mobile-logo {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: calc(var(--spacing-unit) * 2);
+        margin-bottom: calc(var(--spacing-unit) * 4);
+    }
+
+    .mobile-logo-icon {
+        font-size: 40px !important;
+        color: var(--primary-color);
+    }
+
+    .mobile-logo-text {
+        color: var(--text-primary);
+        font-weight: 700;
+    }
+
+    /* === LOGIN CARD === */
+    .login-card {
+        background: var(--surface);
+        border-radius: 12px;
+        padding: calc(var(--spacing-unit) * 4);
+        box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06);
+    }
+
+    .card-header {
+        margin-bottom: calc(var(--spacing-unit) * 4);
+    }
+
+    .card-title {
+        color: var(--text-primary);
+        font-weight: 700;
+        margin-bottom: calc(var(--spacing-unit));
+    }
+
+    .card-subtitle {
+        color: var(--text-secondary);
+        font-weight: 400;
+    }
+
+    /* === ALERTS === */
+    .error-alert,
+    .success-alert {
+        margin-bottom: calc(var(--spacing-unit) * 3);
+        border-radius: 8px;
+    }
+
+    /* === ROLE SELECTOR === */
+    .role-selector {
+        margin-bottom: calc(var(--spacing-unit) * 3);
+    }
+
+    .role-label {
+        color: var(--text-secondary);
+        font-weight: 500;
+        margin-bottom: calc(var(--spacing-unit));
+        display: block;
+    }
+
+    .role-buttons {
+        width: 100%;
+        display: flex;
+        gap: calc(var(--spacing-unit) * 2);
+    }
+
+    .role-button {
+        flex: 1;
+        height: 48px;
+        border-radius: 10px;
+        text-transform: none;
+        font-weight: 500;
+        transition: all 0.2s ease;
+    }
+
+    /* === FORM === */
+    .login-form {
+        display: flex;
+        flex-direction: column;
+        gap: calc(var(--spacing-unit) * 2);
+    }
+
+    .form-input {
+        margin-bottom: 0;
+    }
+
+    .form-input .mud-input-root {
+        height: 52px;
+    }
+
+    .form-input .mud-input-outlined {
+        border-radius: 10px;
+    }
+
+    .form-input .mud-input-outlined:focus-within {
+        border-color: var(--primary-color);
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+    }
+
+    /* === FORM OPTIONS === */
+    .form-options {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin: calc(var(--spacing-unit)) 0;
+    }
+
+    .remember-checkbox {
+        color: var(--text-secondary);
+    }
+
+    .forgot-link {
+        color: var(--primary-color);
+        font-weight: 500;
+        text-decoration: none;
+        transition: color 0.2s ease;
+    }
+
+    .forgot-link:hover {
+        color: var(--primary-hover);
+        text-decoration: underline;
+    }
+
+    /* === LOGIN BUTTON === */
+    .login-button {
+        height: 52px;
+        border-radius: 10px;
+        text-transform: none;
+        font-size: 16px;
+        font-weight: 600;
+        background-color: var(--primary-color) !important;
+        margin-top: calc(var(--spacing-unit));
+        transition: all 0.2s ease;
+    }
+
+    .login-button:hover:not(:disabled) {
+        background-color: var(--primary-hover) !important;
+        transform: translateY(-1px);
+        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+    }
+
+    .login-button:active:not(:disabled) {
+        transform: translateY(0);
+    }
+
+    .login-button:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+
+    /* === FOOTER === */
+    .card-footer {
+        margin-top: calc(var(--spacing-unit) * 4);
+        text-align: center;
+    }
+
+    .footer-text {
+        color: var(--text-secondary);
+    }
+
+    .footer-link {
+        color: var(--primary-color);
+        font-weight: 600;
+        text-decoration: none;
+    }
+
+    .footer-link:hover {
+        text-decoration: underline;
+    }
+
+    /* === RESPONSIVE === */
+    @@media (max-width: 1279px) {
+        .form-panel {
+            padding: calc(var(--spacing-unit) * 3);
+        }
+    }
+
+    @@media (max-width: 959px) {
+        .login-wrapper {
+            background: var(--surface);
+        }
+
+        .form-panel {
+            padding: calc(var(--spacing-unit) * 2);
+        }
+
+        .login-card {
+            box-shadow: none;
+            padding: calc(var(--spacing-unit) * 3);
+        }
+    }
+
+    @@media (max-width: 599px) {
+        .form-panel {
+            padding: calc(var(--spacing-unit) * 2);
+        }
+
+        .login-card {
+            padding: calc(var(--spacing-unit) * 2);
+        }
+
+        .card-title {
+            font-size: 1.75rem;
+        }
+
+        .role-buttons {
+            flex-direction: column;
+            gap: calc(var(--spacing-unit));
+        }
+
+        .role-button {
+            width: 100%;
+        }
+    }
+
+    /* === ACCESSIBILITY === */
+    @@media (prefers-reduced-motion: reduce) {
+        * {
+            animation: none !important;
+            transition: none !important;
+        }
+    }
+
+    /* Focus visible for keyboard navigation */
+    *:focus-visible {
+        outline: 2px solid var(--primary-color);
+        outline-offset: 2px;
+    }
+</style>

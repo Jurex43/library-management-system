@@ -1,0 +1,467 @@
+@using LibraryManagementSystem.Features.Data
+@using LibraryManagementSystem.Features.Data.Models
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Components.Forms
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IWebHostEnvironment Environment
+
+<MudDialog>
+    <DialogContent>
+        <MudForm @ref="_form" @bind-IsValid="@_isValid">
+            <MudGrid Spacing="3">
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_bookModel.Title"
+                                  Label="Title"
+                                  Variant="Variant.Outlined"
+                                  Required="true"
+                                  RequiredError="Title is required"
+                                  FullWidth />
+                </MudItem>
+
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="_bookModel.Author"
+                                  Label="Author"
+                                  Variant="Variant.Outlined"
+                                  Required="true"
+                                  RequiredError="Author is required"
+                                  FullWidth />
+                </MudItem>
+
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="_bookModel.ISBN"
+                                  Label="ISBN"
+                                  Variant="Variant.Outlined"
+                                  Required="true"
+                                  RequiredError="ISBN is required"
+                                  FullWidth />
+                </MudItem>
+
+                <MudItem xs="12" sm="6">
+                    <MudNumericField @bind-Value="_bookModel.PublicationYear"
+                                     Label="Publication Year"
+                                     Variant="Variant.Outlined"
+                                     Min="1800"
+                                     Max="@DateTime.Now.Year"
+                                     Required="true"
+                                     FullWidth />
+                </MudItem>
+
+                <MudItem xs="12" sm="6">
+                    <MudNumericField @bind-Value="_bookModel.TotalCopies"
+                                     Label="Total Copies"
+                                     Variant="Variant.Outlined"
+                                     Min="1"
+                                     Required="true"
+                                     FullWidth />
+                </MudItem>
+
+                <MudItem xs="12" sm="6">
+                    <MudNumericField @bind-Value="_bookModel.AvailableCopies"
+                                     Label="Available Copies"
+                                     Variant="Variant.Outlined"
+                                     Min="0"
+                                     Max="@_bookModel.TotalCopies"
+                                     Required="true"
+                                     FullWidth />
+                </MudItem>
+
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="_bookModel.Publisher"
+                                  Label="Publisher (Optional)"
+                                  Variant="Variant.Outlined"
+                                  FullWidth />
+                </MudItem>
+
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="_bookModel.Language"
+                                  Label="Language"
+                                  Variant="Variant.Outlined"
+                                  FullWidth />
+                </MudItem>
+
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="_bookModel.Category"
+                                  Label="Category"
+                                  Variant="Variant.Outlined"
+                                  Required="true"
+                                  RequiredError="Category is required"
+                                  FullWidth />
+                </MudItem>
+
+                <MudItem xs="12">
+                    <MudText Typo="Typo.body2" Class="mb-2">Book Cover Image</MudText>
+                    <MudFileUpload T="IBrowserFile" 
+                                   Accept="image/*"
+                                   FilesChanged="OnFileSelected"
+                                   MaximumFileCount="1" />
+                    
+                    @if (!string.IsNullOrWhiteSpace(_uploadError))
+                    {
+                        <MudAlert Severity="Severity.Error" Class="mt-2" Dense="true">
+                            @_uploadError
+                        </MudAlert>
+                    }
+                    
+                    @if (!string.IsNullOrWhiteSpace(_selectedFileName))
+                    {
+                        <MudChip T="string" 
+                                 Color="Color.Success" 
+                                 Icon="@Icons.Material.Filled.CheckCircle"
+                                 OnClose="ClearSelectedFile"
+                                 Class="mt-2">
+                            @_selectedFileName
+                        </MudChip>
+                    }
+                </MudItem>
+
+                @if (!string.IsNullOrWhiteSpace(_imagePreviewUrl))
+                {
+                    <MudItem xs="12">
+                        <div class="d-flex justify-space-between align-center mb-2">
+                            <MudText Typo="Typo.caption">Cover Preview:</MudText>
+                            <MudTooltip Text="Remove image">
+                                <MudIconButton Icon="@Icons.Material.Filled.Close" 
+                                               Size="Size.Small" 
+                                               Color="Color.Error"
+                                               OnClick="ClearSelectedFile" />
+                            </MudTooltip>
+                        </div>
+                        <div class="cover-preview" style="position: relative; display: inline-block;">
+                            <img src="@_imagePreviewUrl" 
+                                 alt="Book cover preview" 
+                                 style="max-width: 200px; max-height: 300px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);" />
+                        </div>
+                    </MudItem>
+                }
+                else if (!string.IsNullOrWhiteSpace(_bookModel.CoverImageUrl))
+                {
+                    <MudItem xs="12">
+                        <MudText Typo="Typo.caption" Class="mb-2">Current Cover:</MudText>
+                        <div class="cover-preview">
+                            <img src="@_bookModel.CoverImageUrl" 
+                                 alt="Current book cover" 
+                                 style="max-width: 200px; max-height: 300px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);" />
+                        </div>
+                    </MudItem>
+                }
+
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_bookModel.Description"
+                                  Label="Description (Optional)"
+                                  Variant="Variant.Outlined"
+                                  Lines="4"
+                                  FullWidth />
+                </MudItem>
+            </MudGrid>
+        </MudForm>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Primary" 
+                   Variant="Variant.Filled" 
+                   OnClick="Submit"
+                   Disabled="@(_isSaving)">
+            @if (_isSaving)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" />
+                <span class="ml-2">Saving...</span>
+            }
+            else
+            {
+                <span>@(IsEdit ? "Update" : "Add") Book</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public Book? Book { get; set; }
+
+    [Parameter]
+    public bool IsEdit { get; set; }
+
+    private MudForm _form = null!;
+    private bool _isValid;
+    private bool _isSaving;
+    private BookModel _bookModel = new();
+    private IBrowserFile? _selectedFile;
+    private string _selectedFileName = "";
+    private string _imagePreviewUrl = "";
+    private string _uploadError = "";
+
+    protected override void OnInitialized()
+    {
+        if (IsEdit && Book != null)
+        {
+            _bookModel = new BookModel
+            {
+                Title = Book.Title,
+                Author = Book.Author,
+                ISBN = Book.ISBN,
+                PublicationYear = Book.PublicationYear,
+                TotalCopies = Book.TotalCopies,
+                AvailableCopies = Book.AvailableCopies,
+                Description = Book.Description ?? "",
+                Publisher = Book.Publisher ?? "",
+                Language = Book.Language,
+                Category = Book.Category,
+                CoverImageUrl = Book.CoverImageUrl ?? ""
+            };
+        }
+        else
+        {
+            _bookModel.Language = "English";
+            _bookModel.Category = "General";
+            _bookModel.PublicationYear = DateTime.Now.Year;
+            _bookModel.TotalCopies = 1;
+            _bookModel.AvailableCopies = 1;
+        }
+    }
+
+    private async Task OnFileSelected(IBrowserFile? file)
+    {
+        if (file == null) return;
+
+        // Clear previous error
+        _uploadError = "";
+
+        try
+        {
+            // Validate file type
+            var allowedExtensions = new[] { ".jpg", ".jpeg", ".png", ".gif", ".webp" };
+            var extension = Path.GetExtension(file.Name).ToLowerInvariant();
+            
+            if (!allowedExtensions.Contains(extension))
+            {
+                _uploadError = $"Invalid file type '{extension}'. Only JPG, PNG, GIF, and WEBP images are allowed.";
+                Console.WriteLine(_uploadError);
+                StateHasChanged();
+                return;
+            }
+
+            // Validate file size (5MB max)
+            if (file.Size > 5 * 1024 * 1024)
+            {
+                var sizeMB = file.Size / (1024.0 * 1024.0);
+                _uploadError = $"File too large ({sizeMB:F2} MB). Maximum size is 5 MB.";
+                Console.WriteLine(_uploadError);
+                StateHasChanged();
+                return;
+            }
+
+            _selectedFile = file;
+            _selectedFileName = file.Name;
+
+            // Create preview with proper content type handling
+            var buffer = new byte[file.Size];
+            using (var stream = file.OpenReadStream(maxAllowedSize: 5 * 1024 * 1024))
+            {
+                await stream.ReadAsync(buffer);
+            }
+            
+            var base64 = Convert.ToBase64String(buffer);
+            
+            // Determine content type based on extension if not provided
+            var contentType = file.ContentType;
+            if (string.IsNullOrWhiteSpace(contentType))
+            {
+                contentType = extension switch
+                {
+                    ".jpg" or ".jpeg" => "image/jpeg",
+                    ".png" => "image/png",
+                    ".gif" => "image/gif",
+                    ".webp" => "image/webp",
+                    _ => "image/jpeg"
+                };
+            }
+            
+            _imagePreviewUrl = $"data:{contentType};base64,{base64}";
+            
+            Console.WriteLine($"Image loaded successfully: {file.Name} ({file.Size} bytes, {contentType})");
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            _uploadError = $"Error loading image: {ex.Message}";
+            Console.WriteLine($"Error loading image preview: {ex.Message}");
+            Console.WriteLine($"Stack trace: {ex.StackTrace}");
+            _selectedFile = null;
+            _selectedFileName = "";
+            _imagePreviewUrl = "";
+            StateHasChanged();
+        }
+    }
+
+    private void ClearSelectedFile()
+    {
+        _selectedFile = null;
+        _selectedFileName = "";
+        _imagePreviewUrl = "";
+        _uploadError = "";
+        StateHasChanged();
+    }
+
+    private void Cancel()
+    {
+        MudDialog.Cancel();
+    }
+
+    private async Task Submit()
+    {
+        // Validate form
+        await _form.ValidateAsync();
+        
+        if (!_isValid)
+            return;
+
+        _isSaving = true;
+        StateHasChanged();
+
+        try
+        {
+            using var context = await DbFactory.CreateDbContextAsync();
+
+            // Upload image if selected
+            if (_selectedFile != null)
+            {
+                try
+                {
+                    Console.WriteLine($"Starting image upload: {_selectedFile.Name} ({_selectedFile.Size} bytes)");
+                    
+                    var uploadPath = Path.Combine(Environment.WebRootPath, "uploads", "book-covers");
+                    
+                    // Ensure directory exists
+                    if (!Directory.Exists(uploadPath))
+                    {
+                        Directory.CreateDirectory(uploadPath);
+                        Console.WriteLine($"Created upload directory: {uploadPath}");
+                    }
+
+                    // Generate unique filename with original extension
+                    var extension = Path.GetExtension(_selectedFile.Name).ToLowerInvariant();
+                    var fileName = $"{Guid.NewGuid()}{extension}";
+                    var filePath = Path.Combine(uploadPath, fileName);
+
+                    Console.WriteLine($"Saving to: {filePath}");
+
+                    // Save file
+                    using (var stream = new FileStream(filePath, FileMode.Create))
+                    {
+                        using (var fileStream = _selectedFile.OpenReadStream(maxAllowedSize: 5 * 1024 * 1024))
+                        {
+                            await fileStream.CopyToAsync(stream);
+                        }
+                    }
+
+                    _bookModel.CoverImageUrl = $"/uploads/book-covers/{fileName}";
+                    Console.WriteLine($"Image uploaded successfully: {_bookModel.CoverImageUrl}");
+                }
+                catch (Exception imgEx)
+                {
+                    Console.WriteLine($"Error uploading image: {imgEx.Message}");
+                    Console.WriteLine($"Image upload stack trace: {imgEx.StackTrace}");
+                    // Continue without image if upload fails
+                    _bookModel.CoverImageUrl = "";
+                }
+            }
+
+            if (IsEdit && Book != null)
+            {
+                var existingBook = await context.Books.FindAsync(Book.Id);
+                if (existingBook != null)
+                {
+                    // Delete old image if new one uploaded
+                    if (_selectedFile != null && !string.IsNullOrWhiteSpace(existingBook.CoverImageUrl) && !string.IsNullOrWhiteSpace(_bookModel.CoverImageUrl))
+                    {
+                        try
+                        {
+                            var oldImagePath = Path.Combine(Environment.WebRootPath, existingBook.CoverImageUrl.TrimStart('/'));
+                            if (File.Exists(oldImagePath))
+                            {
+                                File.Delete(oldImagePath);
+                                Console.WriteLine($"Deleted old image: {oldImagePath}");
+                            }
+                        }
+                        catch (Exception delEx)
+                        {
+                            Console.WriteLine($"Error deleting old image: {delEx.Message}");
+                            // Continue even if old image deletion fails
+                        }
+                    }
+
+                    existingBook.Title = _bookModel.Title;
+                    existingBook.Author = _bookModel.Author;
+                    existingBook.ISBN = _bookModel.ISBN;
+                    existingBook.PublicationYear = _bookModel.PublicationYear;
+                    existingBook.TotalCopies = _bookModel.TotalCopies;
+                    existingBook.AvailableCopies = _bookModel.AvailableCopies;
+                    existingBook.Description = _bookModel.Description;
+                    existingBook.Publisher = _bookModel.Publisher;
+                    existingBook.Language = _bookModel.Language;
+                    existingBook.Category = _bookModel.Category;
+                    
+                    if (!string.IsNullOrWhiteSpace(_bookModel.CoverImageUrl))
+                    {
+                        existingBook.CoverImageUrl = _bookModel.CoverImageUrl;
+                    }
+                    
+                    existingBook.UpdatedAt = DateTime.Now;
+                    
+                    Console.WriteLine($"Updating book: {existingBook.Title}");
+                }
+            }
+            else
+            {
+                var newBook = new Book
+                {
+                    Title = _bookModel.Title,
+                    Author = _bookModel.Author,
+                    ISBN = _bookModel.ISBN,
+                    PublicationYear = _bookModel.PublicationYear,
+                    TotalCopies = _bookModel.TotalCopies,
+                    AvailableCopies = _bookModel.AvailableCopies,
+                    Description = _bookModel.Description,
+                    Publisher = _bookModel.Publisher,
+                    Language = _bookModel.Language,
+                    Category = _bookModel.Category,
+                    CoverImageUrl = string.IsNullOrWhiteSpace(_bookModel.CoverImageUrl) ? null : _bookModel.CoverImageUrl,
+                    CreatedAt = DateTime.Now
+                };
+
+                context.Books.Add(newBook);
+                Console.WriteLine($"Adding new book: {newBook.Title}");
+            }
+
+            await context.SaveChangesAsync();
+            Console.WriteLine("Book saved successfully to database");
+            
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error saving book: {ex.Message}");
+            Console.WriteLine($"Stack trace: {ex.StackTrace}");
+            _isSaving = false;
+            StateHasChanged();
+        }
+    }
+
+    private class BookModel
+    {
+        public string Title { get; set; } = string.Empty;
+        public string Author { get; set; } = string.Empty;
+        public string ISBN { get; set; } = string.Empty;
+        public int PublicationYear { get; set; }
+        public int TotalCopies { get; set; }
+        public int AvailableCopies { get; set; }
+        public string Description { get; set; } = string.Empty;
+        public string Publisher { get; set; } = string.Empty;
+        public string Language { get; set; } = "English";
+        public string Category { get; set; } = "General";
+        public string CoverImageUrl { get; set; } = string.Empty;
+    }
+}

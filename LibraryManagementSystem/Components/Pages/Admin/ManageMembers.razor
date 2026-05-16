@@ -1,0 +1,464 @@
+@page "/admin-members"
+@using LibraryManagementSystem.Features.Data
+@using LibraryManagementSystem.Features.Data.Models
+@using LibraryManagementSystem.Features.Data.Enums
+@using LibraryManagementSystem.Features.Services.Implementations
+@using Microsoft.EntityFrameworkCore
+@layout MainLayout
+@rendermode InteractiveServer
+@inject NavigationManager NavigationManager
+@inject AuthStateService AuthState
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Manage Users - Library Management System</PageTitle>
+
+<style>
+    :root {
+        --primary: #667eea;
+        --primary-dark: #5568d3;
+        --success: #10b981;
+        --info: #3b82f6;
+        --warning: #f59e0b;
+        --error: #ef4444;
+        --background: #f8fafc;
+        --surface: #ffffff;
+        --text-primary: #1e293b;
+        --text-secondary: #64748b;
+        --border: #e2e8f0;
+        --shadow-sm: 0 1px 2px 0 rgba(0,0,0,0.05);
+        --shadow-md: 0 4px 6px -1px rgba(0,0,0,0.1);
+        --shadow-lg: 0 10px 15px -3px rgba(0,0,0,0.1);
+        --radius: 12px;
+    }
+
+    .page-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 24px;
+        padding: 24px;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow-lg);
+        position: relative;
+        overflow: hidden;
+    }
+
+    .page-header::before {
+        content: '';
+        position: absolute;
+        top: -50%;
+        right: -10%;
+        width: 400px;
+        height: 400px;
+        background: radial-gradient(circle, rgba(255,255,255,0.15) 0%, transparent 70%);
+        border-radius: 50%;
+    }
+
+    .page-title-section {
+        position: relative;
+        z-index: 1;
+    }
+
+    .page-title {
+        color: white;
+        font-weight: 800;
+        font-size: 2rem;
+        margin: 0;
+        letter-spacing: -0.02em;
+    }
+
+    .page-subtitle {
+        color: rgba(255,255,255,0.9);
+        margin-top: 4px;
+    }
+
+    .kpi-grid {
+        margin-bottom: 24px;
+    }
+
+    .kpi-card {
+        border-radius: var(--radius);
+        border: 1px solid var(--border);
+        background: white;
+        box-shadow: var(--shadow-sm);
+        transition: all 0.3s ease;
+        height: 100%;
+    }
+
+    .kpi-card:hover {
+        transform: translateY(-4px);
+        box-shadow: var(--shadow-lg);
+    }
+
+    .kpi-card.primary { border-left: 4px solid var(--primary); }
+    .kpi-card.success { border-left: 4px solid var(--success); }
+    .kpi-card.warning { border-left: 4px solid var(--warning); }
+
+    .kpi-content {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+    }
+
+    .kpi-icon {
+        width: 56px;
+        height: 56px;
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .kpi-icon.primary { background: rgba(102,126,234,0.1); color: var(--primary); }
+    .kpi-icon.success { background: rgba(16,185,129,0.1); color: var(--success); }
+    .kpi-icon.warning { background: rgba(245,158,11,0.1); color: var(--warning); }
+
+    .kpi-number {
+        font-weight: 800;
+        font-size: 1.75rem;
+        color: var(--text-primary);
+        margin: 0;
+    }
+
+    .kpi-label {
+        color: var(--text-secondary);
+        font-weight: 500;
+        font-size: 0.875rem;
+        margin: 0;
+    }
+
+    .user-table-card {
+        border-radius: var(--radius);
+        border: 1px solid var(--border);
+        background: white;
+        box-shadow: var(--shadow-sm);
+    }
+
+    .table-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 20px 24px;
+        border-bottom: 1px solid var(--border);
+        background: linear-gradient(180deg, #FAFAFA 0%, #FFFFFF 100%);
+    }
+
+    .search-field {
+        max-width: 300px;
+    }
+
+    .user-cell {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+
+    .user-info {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .user-name {
+        font-weight: 600;
+        color: var(--text-primary);
+    }
+
+    .user-email {
+        font-size: 0.8125rem;
+        color: var(--text-secondary);
+    }
+
+    .status-chip {
+        text-transform: capitalize;
+    }
+
+    .action-buttons {
+        display: flex;
+        gap: 8px;
+    }
+</style>
+
+<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="mt-6 mb-12">
+    
+    <!-- Page Header -->
+    <div class="page-header">
+        <div class="page-title-section">
+            <MudText Typo="Typo.h4" Class="page-title">👥 Manage Users</MudText>
+            <MudText Typo="Typo.body2" Class="page-subtitle">View and manage all library users</MudText>
+        </div>
+    </div>
+
+    <!-- KPI Cards -->
+    <MudGrid Spacing="3" Class="kpi-grid">
+        <MudItem xs="12" sm="6" md="4">
+            <MudCard Class="kpi-card primary" Elevation="0">
+                <MudCardContent>
+                    <div class="kpi-content">
+                        <div class="kpi-icon primary">
+                            <MudIcon Icon="@Icons.Material.Filled.People" Size="Size.Large" />
+                        </div>
+                        <div>
+                            <MudText Typo="Typo.h3" Class="kpi-number">@_totalUsers</MudText>
+                            <MudText Typo="Typo.body2" Class="kpi-label">Total Users</MudText>
+                        </div>
+                    </div>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="12" sm="6" md="4">
+            <MudCard Class="kpi-card success" Elevation="0">
+                <MudCardContent>
+                    <div class="kpi-content">
+                        <div class="kpi-icon success">
+                            <MudIcon Icon="@Icons.Material.Filled.VerifiedUser" Size="Size.Large" />
+                        </div>
+                        <div>
+                            <MudText Typo="Typo.h3" Class="kpi-number">@_activeUsers</MudText>
+                            <MudText Typo="Typo.body2" Class="kpi-label">Active Users</MudText>
+                        </div>
+                    </div>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+        <MudItem xs="12" sm="6" md="4">
+            <MudCard Class="kpi-card warning" Elevation="0">
+                <MudCardContent>
+                    <div class="kpi-content">
+                        <div class="kpi-icon warning">
+                            <MudIcon Icon="@Icons.Material.Filled.PersonOff" Size="Size.Large" />
+                        </div>
+                        <div>
+                            <MudText Typo="Typo.h3" Class="kpi-number">@_inactiveUsers</MudText>
+                            <MudText Typo="Typo.body2" Class="kpi-label">Inactive Users</MudText>
+                        </div>
+                    </div>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+
+    <!-- Users Table -->
+    <MudCard Class="user-table-card" Elevation="0">
+        <div class="table-header">
+            <div>
+                <MudText Typo="Typo.h6" Class="fw-bold">All Users</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">Complete list of library users</MudText>
+            </div>
+            <MudTextField T="string" 
+                          Placeholder="Search users..." 
+                          @bind-Value="_searchQuery"
+                          Variant="Variant.Outlined"
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Search"
+                          Class="search-field"
+                          Margin="Margin.Dense" />
+        </div>
+        <MudCardContent Class="pa-0">
+            <MudTable Items="@_filteredUsers" 
+                      Hover="true" 
+                      Breakpoint="Breakpoint.Sm" 
+                      Elevation="0"
+                      Loading="@_isLoading">
+                <HeaderContent>
+                    <MudTh>User</MudTh>
+                    <MudTh>Email</MudTh>
+                    <MudTh>Username</MudTh>
+                    <MudTh>Joined</MudTh>
+                    <MudTh>Status</MudTh>
+                    <MudTh>Actions</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="User">
+                        <div class="user-cell">
+                            <MudAvatar Color="Color.Primary" Size="Size.Medium">
+                                @context.FullName.Substring(0, 1).ToUpper()
+                            </MudAvatar>
+                            <div class="user-info">
+                                <MudText Typo="Typo.body2" Class="user-name">@context.FullName</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">ID: @context.Id</MudText>
+                            </div>
+                        </div>
+                    </MudTd>
+                    <MudTd DataLabel="Email">
+                        <MudText Typo="Typo.body2">@context.Email</MudText>
+                    </MudTd>
+                    <MudTd DataLabel="Username">
+                        <MudText Typo="Typo.body2">@context.Username</MudText>
+                    </MudTd>
+                    <MudTd DataLabel="Joined">
+                        <MudText Typo="Typo.body2">@context.CreatedAt.ToString("MMM dd, yyyy")</MudText>
+                    </MudTd>
+                    <MudTd DataLabel="Status">
+                        <MudChip Size="Size.Small" 
+                                 Color="@(context.IsActive ? Color.Success : Color.Default)" 
+                                 Variant="Variant.Filled"
+                                 Class="status-chip"
+                                 T="string">
+                            @(context.IsActive ? "Active" : "Inactive")
+                        </MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="Actions">
+                        <div class="action-buttons">
+                            <MudIconButton Icon="@Icons.Material.Filled.Edit" 
+                                           Color="Color.Primary"
+                                           Size="Size.Small"
+                                           @onclick="@(() => OpenEditDialog(context))" />
+                            <MudIconButton Icon="@(context.IsActive ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)" 
+                                           Color="@(context.IsActive ? Color.Warning : Color.Success)"
+                                           Size="Size.Small"
+                                           @onclick="@(() => ToggleUserStatus(context))" />
+                            <MudIconButton Icon="@Icons.Material.Filled.Visibility" 
+                                           Color="Color.Info"
+                                           Size="Size.Small"
+                                           @onclick="@(() => OpenViewDialog(context))" />
+                        </div>
+                    </MudTd>
+                </RowTemplate>
+                <NoRecordsContent>
+                    <MudText Class="py-8 text-center" Typo="Typo.body2" Color="Color.Secondary">
+                        @(string.IsNullOrEmpty(_searchQuery) ? "No users found." : "No users match your search.")
+                    </MudText>
+                </NoRecordsContent>
+            </MudTable>
+        </MudCardContent>
+    </MudCard>
+</MudContainer>
+
+@code {
+    private List<User> _users = new();
+    private List<User> _filteredUsers => _users.Where(m => 
+        string.IsNullOrEmpty(_searchQuery) ||
+        m.FullName.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) ||
+        m.Email.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) ||
+        m.Username.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase)
+    ).ToList();
+
+    private string _searchQuery = string.Empty;
+    private bool _isLoading = true;
+    private bool _needsRedirect = false;
+    private bool _authInitialized = false;
+
+    private int _totalUsers;
+    private int _activeUsers;
+    private int _inactiveUsers;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthState.EnsureInitializedAsync();
+        _authInitialized = true;
+        
+        if (!AuthState.IsAuthenticated || !AuthState.IsAdmin)
+        {
+            _needsRedirect = true;
+            return;
+        }
+
+        await LoadUsers();
+        _isLoading = false;
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            if (_needsRedirect)
+            {
+                NavigationManager.NavigateTo("/login");
+            }
+            else if (_authInitialized)
+            {
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task LoadUsers()
+    {
+        try
+        {
+            using var context = await DbFactory.CreateDbContextAsync();
+            
+            _users = await context.Users
+                .Where(u => u.Role == UserRole.Member)
+                .OrderByDescending(u => u.CreatedAt)
+                .ToListAsync();
+
+            _totalUsers = _users.Count;
+            _activeUsers = _users.Count(m => m.IsActive);
+            _inactiveUsers = _totalUsers - _activeUsers;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading users: {ex.Message}");
+            Snackbar.Add("Error loading users", Severity.Error);
+        }
+    }
+
+    private async Task ToggleUserStatus(User user)
+    {
+        try
+        {
+            using var context = await DbFactory.CreateDbContextAsync();
+            var userToUpdate = await context.Users.FindAsync(user.Id);
+            if (userToUpdate != null)
+            {
+                userToUpdate.IsActive = !userToUpdate.IsActive;
+                await context.SaveChangesAsync();
+                await LoadUsers();
+                Snackbar.Add($"User {userToUpdate.FullName} {(userToUpdate.IsActive ? "activated" : "deactivated")}", Severity.Success);
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error updating user: {ex.Message}");
+            Snackbar.Add("Error updating user", Severity.Error);
+        }
+    }
+
+    private async Task OpenViewDialog(User user)
+    {
+        var parameters = new DialogParameters
+        {
+            { "Member", user }
+        };
+
+        var dialog = await DialogService.ShowAsync<ViewMemberDialog>("User Details", parameters);
+        await dialog.Result;
+    }
+
+    private async Task OpenEditDialog(User user)
+    {
+        var parameters = new DialogParameters
+        {
+            { "Member", user },
+            { "OnSave", EventCallback.Factory.Create<User>(this, async (updatedUser) => 
+            {
+                try
+                {
+                    using var context = await DbFactory.CreateDbContextAsync();
+                    var userToUpdate = await context.Users.FindAsync(updatedUser.Id);
+                    if (userToUpdate != null)
+                    {
+                        userToUpdate.FullName = updatedUser.FullName;
+                        userToUpdate.Email = updatedUser.Email;
+                        userToUpdate.Username = updatedUser.Username;
+                        await context.SaveChangesAsync();
+                        await LoadUsers();
+                        Snackbar.Add($"User {userToUpdate.FullName} updated successfully!", Severity.Success);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"Error updating user: {ex.Message}");
+                    Snackbar.Add("Error updating user", Severity.Error);
+                }
+            }) }
+        };
+
+        var dialog = await DialogService.ShowAsync<EditMemberDialog>("Edit User", parameters);
+        await dialog.Result;
+    }
+}

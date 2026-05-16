@@ -1,0 +1,126 @@
+@using LibraryManagementSystem.Features.Data.Models
+
+<MudDialog>
+    <DialogContent>
+        <div class="view-member-dialog">
+            <div class="member-header">
+                <MudAvatar Color="Color.Primary" Size="Size.Large">
+                    @Member.FullName.Substring(0, 1).ToUpper()
+                </MudAvatar>
+                <div class="member-basic-info">
+                    <MudText Typo="Typo.h5" Class="fw-bold">@Member.FullName</MudText>
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">@Member.Email</MudText>
+                </div>
+            </div>
+
+            <MudDivider Class="my-4" />
+
+            <MudGrid Spacing="3">
+                <MudItem xs="12" sm="6">
+                    <div class="info-item">
+                        <MudIcon Icon="@Icons.Material.Filled.Person" Color="Color.Primary" />
+                        <div class="info-content">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Full Name</MudText>
+                            <MudText Typo="Typo.body2" Class="fw-semibold">@Member.FullName</MudText>
+                        </div>
+                    </div>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <div class="info-item">
+                        <MudIcon Icon="@Icons.Material.Filled.AlternateEmail" Color="Color.Primary" />
+                        <div class="info-content">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Username</MudText>
+                            <MudText Typo="Typo.body2" Class="fw-semibold">@Member.Username</MudText>
+                        </div>
+                    </div>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <div class="info-item">
+                        <MudIcon Icon="@Icons.Material.Filled.Email" Color="Color.Primary" />
+                        <div class="info-content">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Email</MudText>
+                            <MudText Typo="Typo.body2" Class="fw-semibold">@Member.Email</MudText>
+                        </div>
+                    </div>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <div class="info-item">
+                        <MudIcon Icon="@Icons.Material.Filled.Badge" Color="Color.Primary" />
+                        <div class="info-content">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Member ID</MudText>
+                            <MudText Typo="Typo.body2" Class="fw-semibold">@Member.Id</MudText>
+                        </div>
+                    </div>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <div class="info-item">
+                        <MudIcon Icon="@Icons.Material.Filled.CalendarToday" Color="Color.Primary" />
+                        <div class="info-content">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Joined Date</MudText>
+                            <MudText Typo="Typo.body2" Class="fw-semibold">@Member.CreatedAt.ToString("MMMM dd, yyyy")</MudText>
+                        </div>
+                    </div>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <div class="info-item">
+                        <MudIcon Icon="@(Member.IsActive ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.Block)" Color="@(Member.IsActive ? Color.Success : Color.Warning)" />
+                        <div class="info-content">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Status</MudText>
+                            <MudChip Size="Size.Small" Color="@(Member.IsActive ? Color.Success : Color.Warning)" Variant="Variant.Filled" T="string">
+                                @(Member.IsActive ? "Active" : "Inactive")
+                            </MudChip>
+                        </div>
+                    </div>
+                </MudItem>
+            </MudGrid>
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Close">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<style>
+    .view-member-dialog {
+        padding: 8px;
+    }
+
+    .member-header {
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        padding: 16px;
+        background: linear-gradient(135deg, rgba(102,126,234,0.1) 0%, rgba(118,75,162,0.05) 100%);
+        border-radius: 12px;
+    }
+
+    .member-basic-info {
+        flex: 1;
+    }
+
+    .info-item {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px;
+        background: #f8fafc;
+        border-radius: 8px;
+    }
+
+    .info-content {
+        flex: 1;
+    }
+</style>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public User Member { get; set; } = null!;
+
+    private void Close()
+    {
+        MudDialog.Cancel();
+    }
+}
